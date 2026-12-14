@@ -119,7 +119,8 @@ def elenco(user_id, ricerca='', filtro='Tutte'):
             for token in ricerca.split():
                 token = token.lower()
                 for column in (AttivitaEconomica.nome, AttivitaEconomica.titolare,
-                               AttivitaEconomica.descrizione, AttivitaEconomica.note):
+                               AttivitaEconomica.descrizione, AttivitaEconomica.note,
+                               AttivitaEconomica.numero_fascicolo, AttivitaEconomica.indirizzo):
                     conditions.append(func.lower(column).contains(token, autoescape=True))
             query = query.where(or_(*conditions))
         items = session.scalars(query.order_by(AttivitaEconomica.nome, AttivitaEconomica.id)).all()

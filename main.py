@@ -209,7 +209,8 @@ def main(page: ft.Page):
         can_create = has_permission(user['id'], 'attivita.create')
         can_update = has_permission(user['id'], 'attivita.update')
         search = ft.TextField(
-            label='Ricerca OR (almeno 3 caratteri complessivi; termini di qualsiasi lunghezza)',
+            label='Ricerca OR (almeno 3 caratteri)',
+            hint_text='Fascicolo, nome, titolare, indirizzo, descrizione, note',
             width=450, prefix_icon=ft.Icons.SEARCH,
         )
         status = ft.Dropdown(label='Stato', value='Tutte', width=180,
@@ -245,6 +246,8 @@ def main(page: ft.Page):
                         ink=True,
                         content=ft.Row([
                             ft.Column([label, subtitle], expand=True, spacing=3),
+                            ft.Text('Fasc. ' + (item['numero_fascicolo'] or '—'),
+                                    width=150, size=12, weight=ft.FontWeight.W_500),
                             ft.Text(item['stato'], color=color, width=100),
                             ft.Icon(ft.Icons.CHEVRON_RIGHT),
                         ])))
