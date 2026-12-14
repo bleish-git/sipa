@@ -2,8 +2,10 @@
 import flet as ft
 from scambio_presenze import crea_esiti, leggi_elenco, serialize, data_visibile, interpreta_data
 import archivio_locale as archivio
+import spondisti_locale as spondisti
+from spondisti_ui import pannello
 
-VERSIONE = "0.1.2"
+VERSIONE = "0.2.0"
 COPYRIGHT = "© 2026 bleish · Licenza MIT"
 
 
@@ -140,6 +142,8 @@ def main(page: ft.Page):
             def sostituisci(ev):
                 nonlocal elenco, presenti
                 try:
+                    if 'spondisti' in nuovo:
+                        spondisti.importa(nuovo['spondisti'])
                     archivio.salva(nuovo, set())
                     elenco = nuovo
                     presenti = set()
@@ -261,7 +265,7 @@ def main(page: ft.Page):
 
         async def esporta(e):
             try:
-                result = crea_esiti(elenco, presenti)
+                result = crea_esiti(elenco, presenti, spondisti.modifiche())
                 data = serialize(result)
                 path = await picker.save_file(
                     file_name=f"sipa_esiti_{interpreta_data(elenco['data']).isoformat()}_{elenco['elenco_id'][:8]}.json",
@@ -269,9 +273,9 @@ def main(page: ft.Page):
                     allowed_extensions=["json"], src_bytes=data,
                 )
                 if path:
-                    archivio.cancella()
+                    # Conserva la bozza per eventuali ulteriori versamenti.
                     go("/menu")
-                    notifica("Esiti esportati. La bozza locale è stata rimossa.")
+                    notifica("Esiti esportati. Bozza e modifiche spondisti conservate.")
                 else:
                     notifica("Esportazione annullata: la bozza è conservata.", True)
             except Exception as exc:
@@ -297,6 +301,7 @@ def main(page: ft.Page):
         view = make_view("/presenze", "Rilevazione presenze", [
             ft.Text(f"{elenco['giornata']} — {data_visibile(elenco['data'])}"),
             ft.Text("Spuntare esclusivamente le ditte presenti."),
+            ft.Button("Spondisti", on_click=lambda e: go("/spondisti")),
             ricerca, count, lista,
             ft.Button("Esporta sul dispositivo", icon=ft.Icons.SAVE_ALT, on_click=esporta),
             ft.TextButton("Indietro (salva automaticamente)",
@@ -304,15 +309,23 @@ def main(page: ft.Page):
         ], expand=True)
         return view
 
+    def spondisti_view():
+        if not elenco: return make_view('/spondisti','Spondisti',[ft.Text('Nessuna rilevazione caricata.')])
+        labels=dict(elenco.get('luoghi_spondisti',{}));labels[str(elenco['giornata_id'])]=elenco['luogo']
+        panel=pannello(page,spondisti.archivio,spondisti.salva,contesto=elenco,luoghi=labels)
+        return make_view('/spondisti','Spondisti',[
+            ft.Text(f"{elenco['luogo']} – {data_visibile(elenco['data'])}"),
+            ft.Button('Torna alle presenze assegnatari',on_click=lambda e:go('/presenze')),panel])
+
     def route_change(e=None):
         nonlocal messaggio_attivo
         route = page.route or "/"
-        routes = ["/", "/menu", "/inizia", "/riepilogo", "/presenze"]
+        routes = ["/", "/menu", "/inizia", "/riepilogo", "/presenze", "/spondisti"]
         if route == "/about":
             page.views = [splash_view(), home_view(), about_view()]
         elif route in routes:
             index = routes.index(route)
-            builders = [splash_view, home_view, inizia_view, riepilogo_view, presenze_view]
+            builders = [splash_view, home_view, inizia_view, riepilogo_view, presenze_view, spondisti_view]
             page.views = [builders[i]() for i in range(index + 1)]
         else:
             page.views = [splash_view()]

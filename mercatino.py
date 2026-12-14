@@ -1,11 +1,11 @@
-"""Mercatino 0.60: calendario, titoli di partecipazione, provvedimenti ed esiti storicizzati."""
+"""Mercatino 0.70: calendario, titoli di partecipazione, provvedimenti ed esiti storicizzati."""
 from datetime import date, datetime, timezone
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from database import (engine, MercatinoDitta as Ditta, MercatinoLuogo as Luogo,
                       MercatinoGiornata as Giornata, MercatinoAssegnazione as Assegnazione,
                       MercatinoProvvedimento as Provvedimento, MercatinoProvvedimentoAssegnazione as Destinatario,
-                      MercatinoRilevazione as Rilevazione, MercatinoEsito as Esito, log)
+                      MercatinoRilevazione as Rilevazione, MercatinoEsito as Esito, MercatinoSpondistaPresenza, log)
 from security import has_permission
 
 GIORNI = ('Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica')
@@ -104,6 +104,8 @@ def modifica_giornata(uid,username,giornata_id,luogo_id,giorno):
         row=s.get(Giornata,int(giornata_id))
         if row is None or s.get(Luogo,luogo_id) is None:raise ValueError('Giornata o luogo inesistente.')
         if row.luogo_id!=luogo_id or row.giorno_settimana!=giorno:
+            if s.scalar(select(MercatinoSpondistaPresenza.id).where(MercatinoSpondistaPresenza.giornata_id==row.id).limit(1)) is not None:
+                raise ValueError('Giornata utilizzata dagli spondisti: modifica vietata.')
             if s.scalar(select(Assegnazione.id).where(Assegnazione.giornata_id==row.id).limit(1)) is not None or s.scalar(select(Rilevazione.id).where(Rilevazione.giornata_id==row.id).limit(1)) is not None:
                 raise ValueError('La giornata è già utilizzata: per preservare lo storico non è possibile cambiarne luogo o giorno.')
         conflict=s.scalar(select(Giornata.id).where(Giornata.luogo_id==luogo_id,Giornata.giorno_settimana==giorno,Giornata.id!=row.id))
@@ -122,6 +124,8 @@ def elimina_giornata(uid,username,giornata_id):
             raise ValueError('Impossibile eliminare: la giornata ha assegnazioni collegate.')
         if s.scalar(select(Rilevazione.id).where(Rilevazione.giornata_id==row.id).limit(1)) is not None:
             raise ValueError('Impossibile eliminare: esistono rilevazioni storiche.')
+        if s.scalar(select(MercatinoSpondistaPresenza.id).where(MercatinoSpondistaPresenza.giornata_id==row.id).limit(1)) is not None:
+            raise ValueError('Giornata con presenze spondisti: eliminazione vietata.')
         s.delete(row);log(s,username,'mercatino.giornata.elimina',str(giornata_id));s.commit()
 
 
@@ -308,7 +312,7 @@ def anteprima(uid,giorno,giornata_id):
         return dict(rilevazione_id=None,stato='Nuova',ditte=[dict(x,esito='NON RILEVATO') for x in eligible],esclusi=excluded,note='')
 
 
-def salva_rilevazione(uid,username,giorno,giornata_id,presenti,ids_visualizzati,conferma=False,motivo='',note=''):
+def salva_rilevazione(uid,username,giorno,giornata_id,presenti,ids_visualizzati,conferma=False,motivo='',note='',modifiche_spondisti=None):
     _check(uid,'mercatino.absence')
     giorno=data_input(giorno);giornata_id=int(giornata_id)
     presenti={int(x) for x in presenti};ids={int(x) for x in ids_visualizzati}
@@ -346,6 +350,9 @@ def salva_rilevazione(uid,username,giorno,giornata_id,presenti,ids_visualizzati,
         survey.note=note.strip();survey.operatore=username
         log(s,username,'mercatino.rilevazione.conferma' if conferma else 'mercatino.rilevazione.bozza',str(survey.id),
             f'{giorno.isoformat()} giornata={g.id} presenti={len(presenti)} assenti={len(ids-presenti)}')
+        if modifiche_spondisti is not None:
+            from spondisti import applica
+            applica(s,uid,username,modifiche_spondisti)
         s.commit();return len(presenti),len(ids-presenti)
 
 
@@ -446,6 +453,7 @@ def importa_esiti_mobile(uid, username, payload, *, accetta_impronte_diverse=Fal
     ids=set(by_id(snapshot['ditte']))
     presenti=set(item['presenti'])
     salva_rilevazione(uid,username,giorno,giornata_id,presenti,ids,conferma=False,
+                     modifiche_spondisti=item.get('modifiche_spondisti'),
                      note='Importazione da SIPAdroid, elenco '+elenco['elenco_id'] +
                      (' [DEROGA IMPRONTE: '+ '; '.join(rilievi) + ']' if rilievi else ''))
     return len(presenti)

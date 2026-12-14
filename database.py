@@ -207,3 +207,42 @@ def log(session: Session, actor: str, action: str, target: str = '', details: st
     payload = json.dumps([created.isoformat(), actor, action, target, details[:300], previous_hash], ensure_ascii=False)
     entry.entry_hash = hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
     session.add(entry)
+
+# Registro occupazioni occasionali: ID UUID generati anche offline.
+from decimal import Decimal
+from sqlalchemy import Numeric, CheckConstraint
+
+class MercatinoSpondista(Base):
+    __tablename__='mercatino_spondisti'
+    id: Mapped[str]=mapped_column(String(36),primary_key=True)
+    nome: Mapped[str]=mapped_column(String(100))
+    cognome: Mapped[str]=mapped_column(String(100))
+    partita_iva: Mapped[str]=mapped_column(String(30))
+    codice_fiscale: Mapped[str]=mapped_column(String(30))
+    comune: Mapped[str]=mapped_column(String(150))
+    indirizzo: Mapped[str]=mapped_column(String(300))
+    note: Mapped[str]=mapped_column(Text)
+
+class MercatinoSpondistaPresenza(Base):
+    __tablename__='mercatino_spondisti_presenze'
+    id: Mapped[str]=mapped_column(String(36),primary_key=True)
+    spondista_id: Mapped[str]=mapped_column(ForeignKey('mercatino_spondisti.id'),index=True)
+    giornata_id: Mapped[int]=mapped_column(ForeignKey('mercatino_giornate.id'),index=True)
+    data: Mapped[date]=mapped_column(Date)
+    posizione: Mapped[str]=mapped_column(String(300))
+    superficie: Mapped[Decimal|None]=mapped_column(Numeric(10,2))
+    importo_dovuto: Mapped[Decimal]=mapped_column(Numeric(10,2))
+    data_consegna: Mapped[date|None]=mapped_column(Date)
+    note: Mapped[str]=mapped_column(Text)
+    __table_args__=(UniqueConstraint('spondista_id','giornata_id','data',name='uq_spondista_presenza'),CheckConstraint('importo_dovuto >= 0'),CheckConstraint('superficie >= 0'))
+
+class MercatinoSpondistaVersamento(Base):
+    __tablename__='mercatino_spondisti_versamenti'
+    id: Mapped[str]=mapped_column(String(36),primary_key=True)
+    presenza_id: Mapped[str]=mapped_column(ForeignKey('mercatino_spondisti_presenze.id'),index=True)
+    data_versamento: Mapped[date]=mapped_column(Date)
+    data_esibizione: Mapped[date]=mapped_column(Date)
+    importo: Mapped[Decimal]=mapped_column(Numeric(10,2))
+    estremi: Mapped[str]=mapped_column(String(300))
+    note: Mapped[str]=mapped_column(Text)
+    __table_args__=(CheckConstraint('importo > 0'),)

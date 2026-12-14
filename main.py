@@ -116,7 +116,7 @@ def main(page: ft.Page):
                 ft.Text('Sistema Informativo Polizia Amministrativa', size=15, text_align=ft.TextAlign.CENTER),
                 ft.Divider(), username, password, error,
                 ft.Button('Accedi', icon=ft.Icons.LOGIN, width=350, on_click=submit),
-                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.60 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
+                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.70 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
             ], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
         page.add(ft.Container(content=card, alignment=ft.Alignment.CENTER, expand=True, bgcolor=ft.Colors.BLUE_GREY_50))
         page.update()
@@ -840,7 +840,9 @@ def main(page: ft.Page):
                         raise ValueError('Nessuna ditta da rilevare.')
                     entry=next(x for x in sessions if x['id']==int(gd.value))
                     payload=crea_elenco(data_input(day.value),int(gd.value),
-                                        entry['luogo'],entry['descrizione'],snapshot['ditte'])
+                                        entry['luogo'],entry['descrizione'],snapshot['ditte'],
+                                        spondisti=__import__('spondisti').archivio(uid),
+                                        luoghi_spondisti={str(x['id']):x['luogo'] for x in m_giornate(uid)})
                     target=await ft.FilePicker().save_file(
                         file_name=f"sipa_lista_{interpreta_data(payload['data']).isoformat()}_{payload['elenco_id'][:8]}.json",
                         file_type=ft.FilePickerFileType.CUSTOM,allowed_extensions=['json'],
@@ -878,6 +880,7 @@ def main(page: ft.Page):
                     preview=ft.Text(
                         f"Data: {data_visibile(elenco['data'])} — {elenco['giornata']}\n"
                         f"Ditte: {len(elenco['ditte'])}, presenti: {len(imported['presenti'])}\n"
+                        f"Modifiche spondisti: {sum(len(x) for x in imported.get('modifiche_spondisti',{}).values())}\n"
                         'Verificare data e mercato. Verrà creata/aggiornata una BOZZA, mai confermata.')
                     error=ft.Text(color=ft.Colors.RED_700)
                     # Non si consente mai di bypassare identificativi o assegnazioni.
@@ -1028,6 +1031,19 @@ def main(page: ft.Page):
                     path=stampa_assenze_generale(records,value,[r for r in all_rows if r['ditta_id'] in ids])
                 notify('PDF creato: '+str(path))
             except Exception as exc:fail(exc)
+        def open_spondisti(e=None):
+            try:
+                from spondisti_ui import pannello
+                from spondisti import archivio, salva
+                gs=m_giornate(uid)
+                labels={str(x['id']):x['luogo'] for x in gs}
+                panel=pannello(page,lambda:archivio(uid),lambda d:salva(uid,username,d),
+                    luoghi=labels,scrivibile=can_presence,
+                    giornate=[(x['id'],x['descrizione']) for x in gs])
+                page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Gestione spondisti'),
+                    content=ft.Container(width=760,height=550,content=ft.Column([panel],scroll=ft.ScrollMode.AUTO)),
+                    actions=[ft.TextButton('Chiudi',on_click=lambda e:page.pop_dialog())]))
+            except Exception as exc: fail(exc)
         def select_places(e=None):
             places=m_luoghi(uid)
             checks={p['id']:ft.Checkbox(label=p['nome'],value=(not selected_places or p['id'] in selected_places)) for p in places}
@@ -1062,7 +1078,7 @@ def main(page: ft.Page):
                 page.update()
             except Exception as exc:summary.value='Errore: '+str(exc);page.update()
         search.on_change=refresh;state.on_change=refresh;state.on_select=refresh
-        buttons=[ft.OutlinedButton('Luoghi (filtro)',on_click=select_places),
+        buttons=[ft.OutlinedButton('Gestione spondisti',on_click=open_spondisti),ft.OutlinedButton('Luoghi (filtro)',on_click=select_places),
                  ft.OutlinedButton('Aggiorna',icon=ft.Icons.REFRESH,on_click=refresh)]
         if can_create:
             buttons.append(ft.Button('Nuova ditta',icon=ft.Icons.ADD,on_click=lambda e:edit_ditta()))

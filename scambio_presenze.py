@@ -1,4 +1,4 @@
-"""Protocollo JSON SIPA Desktop <-> SIPA Presenze Android, versione 1.
+"""Protocollo JSON SIPA Desktop <-> SIPA Presenze Android, versione 2 (lettura anche v1).
 
 Il digest controlla corrispondenza/alterazioni accidentali, NON autentica il mittente.
 """
@@ -7,8 +7,8 @@ import json
 from datetime import date, datetime, timezone
 from uuid import uuid4
 
-FORMAT = 1
-MAX_BYTES = 2_000_000
+FORMAT = 2
+MAX_BYTES = 20_000_000
 
 
 def _bytes(obj):
@@ -28,7 +28,7 @@ def parse(raw):
         item = json.loads(raw)
     except (UnicodeError, ValueError) as exc:
         raise ValueError('File JSON non valido.') from exc
-    if not isinstance(item, dict) or item.get('versione_formato') != FORMAT:
+    if not isinstance(item, dict) or item.get('versione_formato') not in (1, FORMAT):
         raise ValueError('Formato di scambio SIPA non supportato.')
     return item
 
@@ -76,6 +76,9 @@ def _check_list(item, avvisi=None):
             int(x['ordine'])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError('Elenco SIPA incompleto o non valido.') from exc
+    if 'spondisti' in item:
+        from spondisti_dati import valida
+        valida(item['spondisti'])
     if digest({k:v for k,v in item.items() if k!='impronta'}) != item.get('impronta'):
         if avvisi is None:
             raise ValueError('Impronta dell’elenco non valida.')
@@ -87,7 +90,7 @@ def leggi_elenco(raw, avvisi=None):
     return _check_list(parse(raw), avvisi=avvisi)
 
 
-def crea_elenco(giorno, giornata_id, luogo, descrizione_giornata, ditte):
+def crea_elenco(giorno, giornata_id, luogo, descrizione_giornata, ditte, spondisti=None, luoghi_spondisti=None):
     item = dict(tipo='sipa_elenco_presenze', versione_formato=FORMAT,
                 elenco_id=str(uuid4()), data=data_visibile(giorno), giornata_id=int(giornata_id),
                 luogo=str(luogo), giornata=str(descrizione_giornata),
@@ -95,11 +98,14 @@ def crea_elenco(giorno, giornata_id, luogo, descrizione_giornata, ditte):
                     dict(assegnazione_id=int(d['assegnazione_id']), ditta_id=int(d['ditta_id']),
                          denominazione=str(d['denominazione']), posto=str(d['posto']),
                          ordine=int(d.get('ordine',0))) for d in ditte])
+    from spondisti_dati import valida, vuoto
+    item['spondisti'] = valida(spondisti if spondisti is not None else vuoto())
+    item['luoghi_spondisti'] = luoghi_spondisti or {}
     item['impronta'] = digest(item)
     return item
 
 
-def crea_esiti(elenco, presenti):
+def crea_esiti(elenco, presenti, modifiche_spondisti=None):
     elenco = leggi_elenco(_bytes(elenco))
     ids={int(d['assegnazione_id']) for d in elenco['ditte']}
     presenti={int(x) for x in presenti}
@@ -109,6 +115,8 @@ def crea_esiti(elenco, presenti):
               elenco_id=elenco['elenco_id'], impronta_elenco=elenco['impronta'],
               elenco=elenco, presenti=sorted(presenti),
               esportato_il=datetime.now(timezone.utc).isoformat())
+    from spondisti_dati import valida, vuoto
+    item['modifiche_spondisti'] = valida(modifiche_spondisti if modifiche_spondisti is not None else vuoto())
     item['impronta'] = digest(item)
     return item
 
@@ -139,6 +147,9 @@ def leggi_esiti(raw, *, accetta_impronte_diverse=False, avvisi=None):
             raise ValueError()
     except (KeyError,TypeError,ValueError) as exc:
         raise ValueError('Elenco presenze non valido.') from exc
+    if 'modifiche_spondisti' in item:
+        from spondisti_dati import valida
+        valida(item['modifiche_spondisti'])
     if rilievi and not accetta_impronte_diverse:
         raise ValueError('Impronta non riconosciuta: importazione annullata.')
     if avvisi is not None:

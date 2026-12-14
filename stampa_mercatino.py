@@ -1,4 +1,4 @@
-"""Stampe Mercatino v0.60 basate sugli esiti salvati delle rilevazioni confermate."""
+"""Stampe Mercatino v0.70 basate sugli esiti salvati delle rilevazioni confermate."""
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape

@@ -1,6 +1,6 @@
 ## SIPA — Sistema Informativo Polizia Amministrativa 
 
-**Versione 0.60** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
+**Versione 0.70** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
 
 [Repository GitHub — bleish-git/sipa](https://github.com/bleish-git/sipa) · **Licenza MIT**
 
@@ -160,3 +160,31 @@ Repository ufficiale: **https://github.com/bleish-git/sipa**.
 
 **Contatto dell’autore:** `bleish [at] gmail [dot] com` (sostituire `[at]` con `@` e `[dot]` con `.`). 
 L’avviso di copyright e il testo della licenza MIT nel file `LICENSE` devono rimanere integri nelle redistribuzioni; l’indirizzo email qui indicato non modifica i termini della licenza.
+## SIPA 0.70 / SIPAdroid 0.2.0 — Spondisti
+
+Prima di aggiornare il database effettuare un backup con gli strumenti SIPA.
+La revisione richiesta è `0009_spondisti` (migrazione additiva da 0008).
+Eseguire `python cli.py upgrade-db --backup-dir ~/BackupSIPA` e verificare
+con `python cli.py db-version`. Aggiornare tutte le postazioni prima dell'uso.
+
+- Desktop: Mercatino → Gestione spondisti. Anagrafica, storico, presenze,
+  consegna prestampato e versamenti anche parziali. Importo proposto 24 euro.
+- Esportare l'elenco della rilevazione sul tablet: il JSON v2 include l'archivio
+  spondisti e lo storico. Il nuovo lettore supporta anche i JSON v1.
+- Android: dalla rilevazione aprire Spondisti, deselezionare “Solo presenti
+  nella rilevazione” per cercare tutto l'archivio o creare un nuovo soggetto.
+  Aprire una scheda e registrare la presenza o modificare una presenza storica.
+  I versamenti si aggiungono dalla relativa presenza. Tornare alle presenze
+  ordinarie ed esportare normalmente gli esiti.
+- Desktop: Mercatino → Gestisci bozze → importazione Android. Le modifiche
+  spondisti e la bozza ordinaria sono salvate nella stessa transazione.
+  Importare prima di confermare la rilevazione ordinaria.
+- Il tablet conserva i dati nell'archivio SQLite privato; le modifiche locali
+  restano in attesa finché un elenco Desktop successivo contiene gli stessi
+  record. Non reimportare vecchi esiti dopo modifiche più recenti: non è
+  implementata la risoluzione dei conflitti. Usare un tablet alla volta.
+- I file JSON contengono dati personali non cifrati; trasferirli solo con
+  strumenti autorizzati e custodire il dispositivo. SHA-256 non autentica.
+- Non sono implementati pagamenti cumulativi, foto ricevute, verifica
+  contabile, avvisi per arretrati, prospetti PDF dedicati o sincronizzazione LAN.
+- APK: ricostruire dal progetto `android` con la procedura Flet già in uso.
