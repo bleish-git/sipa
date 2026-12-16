@@ -5,7 +5,7 @@ import archivio_locale as archivio
 import spondisti_locale as spondisti
 from spondisti_ui import pannello
 
-VERSIONE = "0.2.0"
+VERSIONE = "0.2.2"
 COPYRIGHT = "© 2026 bleish · Licenza MIT"
 
 
@@ -231,35 +231,46 @@ def main(page: ft.Page):
         def aggiorna_conteggio():
             count.value = f"{len(presenti)} presenti · {len(ordered)-len(presenti)} non spuntate"
 
-        for d in ordered:
+        def crea_checkbox(d, holder):
             aid = d["assegnazione_id"]
             cb = ft.Checkbox(
                 label=f"{d['denominazione']} — posto {d['posto']}",
                 value=aid in presenti,
             )
 
-            def toggle(ev, aid=aid):
+            def toggle(ev):
+                precedente = aid in presenti
                 if ev.control.value:
                     presenti.add(aid)
                 else:
                     presenti.discard(aid)
                 try:
                     archivio.salva(elenco, presenti)
-                    aggiorna_conteggio()
-                    page.update()
                 except Exception as exc:
+                    if precedente:
+                        presenti.add(aid)
+                    else:
+                        presenti.discard(aid)
                     notifica("Errore nel salvataggio: " + str(exc), True)
+                # Un nuovo controllo forza il refresh anche quando Flet ha
+                # già sincronizzato il valore dell'evento lato Python.
+                holder.content = crea_checkbox(d, holder)
+                aggiorna_conteggio()
+                holder.update()
+                count.update()
 
             cb.on_change = toggle
-            checkboxes[aid] = (d["denominazione"].casefold(), cb)
+            return cb
+
+        for d in ordered:
+            holder = ft.Container(padding=ft.Padding.symmetric(vertical=4))
+            holder.content = crea_checkbox(d, holder)
+            checkboxes[d["assegnazione_id"]] = (d["denominazione"].casefold(), holder)
 
         def filter_rows(e=None):
             q = (ricerca.value or "").strip().casefold()
-            rows.controls = [
-                ft.Container(content=cb, padding=ft.Padding.symmetric(vertical=4))
-                for name, cb in checkboxes.values()
-                if len(q) < 3 or q in name
-            ]
+            rows.controls = [holder for name, holder in checkboxes.values()
+                             if len(q) < 3 or q in name]
             aggiorna_conteggio()
             page.update()
 
@@ -285,10 +296,7 @@ def main(page: ft.Page):
         # La vista e' costruita prima che venga montata nella pagina: popoliamo
         # subito i controlli, senza aspettare il primo evento on_change.
         # In seguito filter_rows() aggiornara' lo stesso elenco gia' visibile.
-        rows.controls = [
-            ft.Container(content=cb, padding=ft.Padding.symmetric(vertical=4))
-            for _, cb in checkboxes.values()
-        ]
+        rows.controls = [holder for _, holder in checkboxes.values()]
         aggiorna_conteggio()
         # La lista occupa l'altezza residua e scorre al tocco senza altezza fissa.
         lista = ft.Container(
@@ -312,7 +320,7 @@ def main(page: ft.Page):
     def spondisti_view():
         if not elenco: return make_view('/spondisti','Spondisti',[ft.Text('Nessuna rilevazione caricata.')])
         labels=dict(elenco.get('luoghi_spondisti',{}));labels[str(elenco['giornata_id'])]=elenco['luogo']
-        panel=pannello(page,spondisti.archivio,spondisti.salva,contesto=elenco,luoghi=labels)
+        panel=pannello(page,spondisti.archivio,spondisti.salva,contesto=elenco,luoghi=labels,giorni=elenco.get('giorni_spondisti',{}))
         return make_view('/spondisti','Spondisti',[
             ft.Text(f"{elenco['luogo']} – {data_visibile(elenco['data'])}"),
             ft.Button('Torna alle presenze assegnatari',on_click=lambda e:go('/presenze')),panel])

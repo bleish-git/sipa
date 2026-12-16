@@ -116,7 +116,7 @@ def main(page: ft.Page):
                 ft.Text('Sistema Informativo Polizia Amministrativa', size=15, text_align=ft.TextAlign.CENTER),
                 ft.Divider(), username, password, error,
                 ft.Button('Accedi', icon=ft.Icons.LOGIN, width=350, on_click=submit),
-                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.70 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
+                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.72 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
             ], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
         page.add(ft.Container(content=card, alignment=ft.Alignment.CENTER, expand=True, bgcolor=ft.Colors.BLUE_GREY_50))
         page.update()
@@ -842,7 +842,8 @@ def main(page: ft.Page):
                     payload=crea_elenco(data_input(day.value),int(gd.value),
                                         entry['luogo'],entry['descrizione'],snapshot['ditte'],
                                         spondisti=__import__('spondisti').archivio(uid),
-                                        luoghi_spondisti={str(x['id']):x['luogo'] for x in m_giornate(uid)})
+                                        luoghi_spondisti={str(x['id']):x['descrizione'] for x in m_giornate(uid)},
+                                        giorni_spondisti={str(x['id']):x['giorno'] for x in m_giornate(uid)})
                     target=await ft.FilePicker().save_file(
                         file_name=f"sipa_lista_{interpreta_data(payload['data']).isoformat()}_{payload['elenco_id'][:8]}.json",
                         file_type=ft.FilePickerFileType.CUSTOM,allowed_extensions=['json'],
@@ -880,7 +881,7 @@ def main(page: ft.Page):
                     preview=ft.Text(
                         f"Data: {data_visibile(elenco['data'])} — {elenco['giornata']}\n"
                         f"Ditte: {len(elenco['ditte'])}, presenti: {len(imported['presenti'])}\n"
-                        f"Modifiche spondisti: {sum(len(x) for x in imported.get('modifiche_spondisti',{}).values())}\n"
+                        f"Modifiche spondisti: {sum(len(x) for k,x in imported.get('modifiche_spondisti',{}).items() if k!='eliminazioni')+sum(len(x) for x in imported.get('modifiche_spondisti',{}).get('eliminazioni',{}).values())}\n"
                         'Verificare data e mercato. Verrà creata/aggiornata una BOZZA, mai confermata.')
                     error=ft.Text(color=ft.Colors.RED_700)
                     # Non si consente mai di bypassare identificativi o assegnazioni.
@@ -1034,12 +1035,14 @@ def main(page: ft.Page):
         def open_spondisti(e=None):
             try:
                 from spondisti_ui import pannello
-                from spondisti import archivio, salva
+                from spondisti import archivio, salva, elimina
+                from stampa_spondisti import stampa_pdf
                 gs=m_giornate(uid)
                 labels={str(x['id']):x['luogo'] for x in gs}
                 panel=pannello(page,lambda:archivio(uid),lambda d:salva(uid,username,d),
                     luoghi=labels,scrivibile=can_presence,
-                    giornate=[(x['id'],x['descrizione']) for x in gs])
+                    giornate=[(x['id'],x['descrizione']) for x in gs],
+                    elimina=(lambda sid:elimina(uid,username,sid)) if can_edit else None, report=stampa_pdf, giorni={str(x['id']):x['giorno'] for x in gs})
                 page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Gestione spondisti'),
                     content=ft.Container(width=760,height=550,content=ft.Column([panel],scroll=ft.ScrollMode.AUTO)),
                     actions=[ft.TextButton('Chiudi',on_click=lambda e:page.pop_dialog())]))

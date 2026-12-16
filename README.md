@@ -1,6 +1,6 @@
 ## SIPA — Sistema Informativo Polizia Amministrativa 
 
-**Versione 0.70** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
+**Versione 0.72** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
 
 [Repository GitHub — bleish-git/sipa](https://github.com/bleish-git/sipa) · **Licenza MIT**
 
@@ -160,7 +160,7 @@ Repository ufficiale: **https://github.com/bleish-git/sipa**.
 
 **Contatto dell’autore:** `bleish [at] gmail [dot] com` (sostituire `[at]` con `@` e `[dot]` con `.`). 
 L’avviso di copyright e il testo della licenza MIT nel file `LICENSE` devono rimanere integri nelle redistribuzioni; l’indirizzo email qui indicato non modifica i termini della licenza.
-## SIPA 0.70 / SIPAdroid 0.2.0 — Spondisti
+## SIPA 0.71 / SIPAdroid 0.2.1 — Spondisti
 
 Prima di aggiornare il database effettuare un backup con gli strumenti SIPA.
 La revisione richiesta è `0009_spondisti` (migrazione additiva da 0008).
@@ -188,3 +188,12 @@ con `python cli.py db-version`. Aggiornare tutte le postazioni prima dell'uso.
 - Non sono implementati pagamenti cumulativi, foto ricevute, verifica
   contabile, avvisi per arretrati, prospetti PDF dedicati o sincronizzazione LAN.
 - APK: ricostruire dal progetto `android` con la procedura Flet già in uso.
+
+### Correzioni SIPA 0.71 / SIPAdroid 0.2.1
+- Aggiornamento immediato delle checkbox; presenze spondisti in rosso se non saldate, verde se saldate.
+- Desktop: eliminazione definitiva delle sole anagrafiche senza presenze (e quindi senza versamenti), con conferma, permesso mercatino.update e audit.
+- Prima di eliminare, importare eventuali esiti pendenti dal tablet; poi esportare e importare un elenco aggiornato. Un vecchio delta Android può ricreare un'anagrafica eliminata: non è prevista una lista di cancellazioni persistente.
+- Nessuna nuova migrazione: revisione 0009_spondisti.
+
+### SIPA 0.72 / SIPAdroid 0.2.2
+Modifica/eliminazione versamenti; modifica/eliminazione presenze senza versamenti; filtro anno AND ricerca; report PDF Desktop. Protocollo JSON v3, lettura v1/v2. Aggiornare entrambi i programmi prima dello scambio. Nessuna migrazione DB. Evitare importazioni di file vecchi dopo modifiche più recenti.

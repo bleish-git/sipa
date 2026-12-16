@@ -1,4 +1,4 @@
-"""Mercatino 0.70: calendario, titoli di partecipazione, provvedimenti ed esiti storicizzati."""
+"""Mercatino 0.72: calendario, titoli di partecipazione, provvedimenti ed esiti storicizzati."""
 from datetime import date, datetime, timezone
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session

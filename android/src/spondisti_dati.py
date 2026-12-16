@@ -47,5 +47,40 @@ def unisci(base, delta):
 def stato(p, versamenti):
     totale=sum((Decimal(v['importo']) for v in versamenti if v['presenza_id']==p['id']),Decimal(0))
     dovuto=Decimal(p['importo_dovuto'])
-    s='Versamento esibito' if totale>=dovuto else 'Versamento parziale' if totale else 'Consegnato' if p['data_consegna'] else 'Da consegnare'
+    s='Versamento esibito' if totale>0 and totale>=dovuto else 'Versamento parziale' if totale else 'Consegnato' if p['data_consegna'] else 'Da consegnare'
     return s,totale,max(Decimal(0),dovuto-totale)
+
+
+def valida_delta(delta):
+    if not isinstance(delta, dict): raise ValueError('Modifiche non valide.')
+    out=valida({k:v for k,v in delta.items() if k!='eliminazioni'})
+    raw=delta.get('eliminazioni', {})
+    if not isinstance(raw,dict) or set(raw)-{'presenze','versamenti'}: raise ValueError('Eliminazioni non valide.')
+    out['eliminazioni']={}
+    for k in ('presenze','versamenti'):
+        ids=raw.get(k,[])
+        if not isinstance(ids,list): raise ValueError('Eliminazioni non valide.')
+        ids=[str(UUID(i)) for i in ids]
+        if set(ids)&{r['id'] for r in out[k]}: raise ValueError('Salvataggio ed eliminazione dello stesso record.')
+        out['eliminazioni'][k]=list(dict.fromkeys(ids))
+    return out
+
+def applica_delta(base,delta):
+    d=valida_delta(delta)
+    out=unisci(base,d)
+    for k,ids in d['eliminazioni'].items():
+        out[k]=[r for r in out[k] if r['id'] not in ids]
+    return out
+
+def filtra(archive, ricerca='', anno=''):
+    anno=str(anno or '').strip()
+    if anno and (len(anno)!=4 or not anno.isascii() or not anno.isdigit() or int(anno)==0):
+        raise ValueError('Indicare un anno di quattro cifre oppure lasciare vuoto.')
+    q=ricerca.casefold().split()
+    result=[]
+    for a in sorted(archive['anagrafiche'],key=lambda x:(x['cognome'].casefold(),x['nome'].casefold())):
+        if not all(t in ' '.join(a[k] for k in ('cognome','nome','partita_iva','codice_fiscale')).casefold() for t in q): continue
+        ps=[p for p in archive['presenze'] if p['spondista_id']==a['id'] and (not anno or p['data'][:4]==anno)]
+        if anno and not ps: continue
+        result.append(dict(a,presenze_totali=len(ps),presenze_pagate=sum(stato(p,archive['versamenti'])[0]=='Versamento esibito' for p in ps)))
+    return result
