@@ -4,8 +4,10 @@ from scambio_presenze import crea_esiti, leggi_elenco, serialize, data_visibile,
 import archivio_locale as archivio
 import spondisti_locale as spondisti
 from spondisti_ui import pannello
+from bluetooth_printer import Stampante
+from stampa_ui import configurazione, scelta_stampante
 
-VERSIONE = "0.2.2"
+VERSIONE = "0.3.0"
 COPYRIGHT = "© 2026 bleish · Licenza MIT"
 
 
@@ -20,6 +22,14 @@ def main(page: ft.Page):
     messaggi = {}
     messaggio_attivo = None
     picker = ft.FilePicker()
+    printer = Stampante()
+    origine_stampante = "/riepilogo"
+    try:
+        import flet_permission_handler as fph
+        permission = fph.PermissionHandler()
+        page.services.append(permission)
+    except ImportError:
+        permission = None
     # Il percorso della bozza appartiene allo storage privato dell'app.
 
     def notifica(msg, errore=False):
@@ -107,6 +117,8 @@ def main(page: ft.Page):
             ft.Text("Seleziona una funzione", size=19, weight=ft.FontWeight.BOLD),
             ft.Button("Mercatino · Rilevazione presenze", icon=ft.Icons.CHECKLIST,
                       on_click=lambda e: go("/inizia")),
+            ft.OutlinedButton("Dati ente e stampa", icon=ft.Icons.SETTINGS,
+                              on_click=lambda e: go("/config-stampa")),
             ft.OutlinedButton("Informazioni e licenza", icon=ft.Icons.INFO_OUTLINE,
                               on_click=lambda e: go("/about")),
         ])
@@ -197,6 +209,23 @@ def main(page: ft.Page):
             actions.append(ft.Text("Errore archivio locale: " + err, color=ft.Colors.RED_700))
         return make_view("/inizia", "Rilevamento presenze", actions)
 
+    def configura_stampante(origine, nuova=False):
+        nonlocal origine_stampante
+        origine_stampante = origine
+        if nuova: printer.reset()
+        go("/stampante")
+
+    def stampante_view():
+        return make_view("/stampante", "Stampante della rilevazione",
+            scelta_stampante(page, printer, permission,
+                lambda:go("/presenze"), lambda:go("/presenze"),
+                lambda:go(origine_stampante)))
+
+    def config_view():
+        try: controls=configurazione(page,picker,lambda:go("/menu"))
+        except Exception as exc: controls=[ft.Text("Configurazione non leggibile: "+str(exc))]
+        return make_view("/config-stampa","Dati ente e stampa",controls)
+
     def riepilogo_view():
         if not elenco:
             return make_view("/riepilogo", "Riepilogo elenco", [
@@ -212,7 +241,7 @@ def main(page: ft.Page):
             ft.Text("Elenco: " + ", ".join(x["denominazione"] for x in elenco["ditte"][:20]) +
                     (" ..." if len(elenco["ditte"]) > 20 else "")),
             ft.Button("Apri rilevazione", icon=ft.Icons.CHECKLIST,
-                      on_click=lambda e: go("/presenze")),
+                      on_click=lambda e: configura_stampante("/riepilogo", nuova=True)),
             ft.TextButton("Indietro", on_click=lambda e: go("/inizia")),
         ])
 
@@ -286,7 +315,7 @@ def main(page: ft.Page):
                 if path:
                     # Conserva la bozza per eventuali ulteriori versamenti.
                     go("/menu")
-                    notifica("Esiti esportati. Bozza e modifiche spondisti conservate.")
+                    notifica("Esiti esportati. Bozza e modifiche spuntisti conservate.")
                 else:
                     notifica("Esportazione annullata: la bozza è conservata.", True)
             except Exception as exc:
@@ -309,7 +338,9 @@ def main(page: ft.Page):
         view = make_view("/presenze", "Rilevazione presenze", [
             ft.Text(f"{elenco['giornata']} — {data_visibile(elenco['data'])}"),
             ft.Text("Spuntare esclusivamente le ditte presenti."),
-            ft.Button("Spondisti", on_click=lambda e: go("/spondisti")),
+            ft.Row([ft.Button("Spuntisti", on_click=lambda e: go("/spuntisti")),
+                    ft.OutlinedButton("Cambia stampante", on_click=lambda e: configura_stampante("/presenze"))],wrap=True),
+            ft.Text("Stampante: "+(printer.name or "non configurata — consegna manuale disponibile"),size=12),
             ricerca, count, lista,
             ft.Button("Esporta sul dispositivo", icon=ft.Icons.SAVE_ALT, on_click=esporta),
             ft.TextButton("Indietro (salva automaticamente)",
@@ -318,18 +349,24 @@ def main(page: ft.Page):
         return view
 
     def spondisti_view():
-        if not elenco: return make_view('/spondisti','Spondisti',[ft.Text('Nessuna rilevazione caricata.')])
+        if not elenco: return make_view('/spuntisti','Gestione spuntisti',[ft.Text('Nessuna rilevazione caricata.')])
         labels=dict(elenco.get('luoghi_spondisti',{}));labels[str(elenco['giornata_id'])]=elenco['luogo']
-        panel=pannello(page,spondisti.archivio,spondisti.salva,contesto=elenco,luoghi=labels,giorni=elenco.get('giorni_spondisti',{}))
-        return make_view('/spondisti','Spondisti',[
+        panel=pannello(page,spondisti.archivio,spondisti.salva,contesto=elenco,luoghi=labels,giorni=elenco.get('giorni_spondisti',{}),printer=printer)
+        return make_view('/spuntisti','Gestione spuntisti',[
             ft.Text(f"{elenco['luogo']} – {data_visibile(elenco['data'])}"),
             ft.Button('Torna alle presenze assegnatari',on_click=lambda e:go('/presenze')),panel])
 
     def route_change(e=None):
         nonlocal messaggio_attivo
         route = page.route or "/"
-        routes = ["/", "/menu", "/inizia", "/riepilogo", "/presenze", "/spondisti"]
-        if route == "/about":
+        routes = ["/", "/menu", "/inizia", "/riepilogo", "/presenze", "/spuntisti"]
+        if route == "/config-stampa":
+            page.views = [splash_view(),home_view(),config_view()]
+        elif route == "/stampante":
+            base=[splash_view(),home_view(),inizia_view(),riepilogo_view()]
+            if origine_stampante=="/presenze": base.append(presenze_view())
+            page.views=base+[stampante_view()]
+        elif route == "/about":
             page.views = [splash_view(), home_view(), about_view()]
         elif route in routes:
             index = routes.index(route)

@@ -24,7 +24,7 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
     def anagrafica(r=None):
         r=r or {'id':id_nuovo()}; fields={k:campo(label,r.get(k,'')) for k,label in [('cognome','Cognome *'),('nome','Nome *'),('partita_iva','Partita IVA'),('codice_fiscale','Codice fiscale'),('comune','Comune di residenza'),('indirizzo','Indirizzo e civico'),('note','Note')]}
         def done(): commit('anagrafiche',dict(r,**{k:f.value for k,f in fields.items()}))
-        form('Anagrafica spondista',list(fields.values()),done,lambda:scheda(r))
+        form('Anagrafica spuntista',list(fields.values()),done,lambda:scheda(r))
     def presenza(a,p=None):
         nuovo=p is None
         p=p or {'id':id_nuovo(),'spondista_id':a['id'],'giornata_id':contesto['giornata_id'] if contesto else (giornate[0][0] if giornate else 0),'data':interpreta_data(contesto['data']).isoformat() if contesto else date.today().isoformat(),'importo_dovuto':'24.00'}
@@ -82,14 +82,14 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
             page.pop_dialog()
             refresh()
         page.show_dialog(ft.AlertDialog(modal=True,
-            title=ft.Text('Elimina anagrafica spondista'),
+            title=ft.Text('Elimina anagrafica spuntista'),
             content=ft.Column([ft.Text(f"Eliminare definitivamente {a['cognome']} {a['nome']}?"),
                                ft.Text('Operazione irreversibile.'), err], tight=True),
             actions=[ft.TextButton('Annulla', on_click=lambda e: page.pop_dialog()),
                      ft.TextButton('Elimina', on_click=ok)]))
     def scheda(a):
         archive=carica(); a=next(x for x in archive['anagrafiche'] if x['id']==a['id']); ps=sorted([p for p in archive['presenze'] if p['spondista_id']==a['id']],key=lambda p:p['data'],reverse=True)
-        controls=[ft.TextButton('← Archivio spondisti',on_click=lambda e:refresh()),ft.Text(a['cognome']+' '+a['nome'],size=20,weight=ft.FontWeight.BOLD),ft.Text(' · '.join(filter(None,[a['partita_iva'],a['codice_fiscale'],a['comune'],a['indirizzo'],a['note']])))]
+        controls=[ft.TextButton('← Archivio spuntisti',on_click=lambda e:refresh()),ft.Text(a['cognome']+' '+a['nome'],size=20,weight=ft.FontWeight.BOLD),ft.Text(' · '.join(filter(None,[a['partita_iva'],a['codice_fiscale'],a['comune'],a['indirizzo'],a['note']])))]
         if scrivibile:
             controls.append(ft.TextButton('Modifica anagrafica',on_click=lambda e:anagrafica(a)))
             current=next((p for p in ps if contesto and p['giornata_id']==contesto['giornata_id'] and p['data']==interpreta_data(contesto['data']).isoformat()),None)
@@ -117,7 +117,7 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
         except Exception as exc: errore.color=ft.Colors.RED_700;errore.value=str(exc)
         page.update()
     def refresh(e=None,update=True):
-        root.controls=[query,anno,solo]+([ft.Button("Esporta report PDF",on_click=esporta)] if report else [])+([ft.Button('Nuovo spondista',on_click=lambda e:anagrafica())] if scrivibile else [])+[errore,lista]
+        root.controls=[query,anno,solo]+([ft.Button("Esporta report PDF",on_click=esporta)] if report else [])+([ft.Button('Nuovo spuntista',on_click=lambda e:anagrafica())] if scrivibile else [])+[errore,lista]
         try:
             archive=carica();q=(query.value or '').casefold().strip();lista.controls=[];errore.value='';errore.color=ft.Colors.RED_700
             for a in filtra(archive,q,anno.value or ''):
@@ -128,7 +128,7 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
                 if current:
                     colore = ft.Colors.GREEN_800 if stato(current,archive['versamenti'])[0] == 'Versamento esibito' else ft.Colors.RED_700
                 lista.controls.append(ft.TextButton(content=ft.Text(label,color=colore),on_click=lambda e,a=a:scheda(a)))
-            if not lista.controls:lista.controls.append(ft.Text('Nessuno spondista corrispondente.'))
+            if not lista.controls:lista.controls.append(ft.Text('Nessuno spuntista corrispondente.'))
         except Exception as exc:errore.value=str(exc)
         if update:page.update()
     query.on_change=refresh;anno.on_change=refresh;solo.on_change=refresh;refresh(update=False);return root

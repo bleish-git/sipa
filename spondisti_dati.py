@@ -34,7 +34,7 @@ def normalizza(tipo, r):
     return d
 
 def valida(archivio):
-    if not isinstance(archivio,dict) or set(archivio)!=set(TIPI): raise ValueError('Archivio spondisti non valido.')
+    if not isinstance(archivio,dict) or set(archivio)!=set(TIPI): raise ValueError('Archivio spuntisti non valido.')
     out=vuoto()
     for k in TIPI:
         if not isinstance(archivio[k],list): raise ValueError('Elenco non valido.')

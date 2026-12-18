@@ -30,9 +30,9 @@ def applica(s,uid,username,delta):
             if k=='anagrafiche': check(uid,'mercatino.update' if old else 'mercatino.create')
             if k=='presenze':
                 g=s.get(MercatinoGiornata,r['giornata_id'])
-                if not g or date.fromisoformat(r['data']).weekday()!=g.giorno_settimana: raise ValueError('Data/giornata spondista non coerenti.')
-                if not s.get(MercatinoSpondista,r['spondista_id']): raise ValueError('Spondista non trovato.')
-                if old and old.spondista_id!=r['spondista_id']: raise ValueError('Spondista non modificabile.')
+                if not g or date.fromisoformat(r['data']).weekday()!=g.giorno_settimana: raise ValueError('Data/giornata spuntista non coerenti.')
+                if not s.get(MercatinoSpondista,r['spondista_id']): raise ValueError('Spuntista non trovato.')
+                if old and old.spondista_id!=r['spondista_id']: raise ValueError('Spuntista non modificabile.')
                 if old and record(old)!=r and s.scalar(select(MercatinoSpondistaVersamento.id).where(MercatinoSpondistaVersamento.presenza_id==old.id).limit(1)):
                     raise ValueError('Modifica vietata: presenza con versamenti.')
             if k=='versamenti':
@@ -53,7 +53,7 @@ def elimina(uid, username, spondista_id):
     with Session(engine) as s:
         row = s.get(MercatinoSpondista, spondista_id)
         if row is None:
-            raise ValueError('Spondista inesistente.')
+            raise ValueError('Spuntista inesistente.')
         nome = f'{row.cognome} {row.nome}'
         # Il controllo è parte della DELETE, non soltanto della maschera.
         presenze = select(MercatinoSpondistaPresenza.id).where(

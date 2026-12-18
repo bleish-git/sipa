@@ -197,3 +197,24 @@ con `python cli.py db-version`. Aggiornare tutte le postazioni prima dell'uso.
 
 ### SIPA 0.72 / SIPAdroid 0.2.2
 Modifica/eliminazione versamenti; modifica/eliminazione presenze senza versamenti; filtro anno AND ricerca; report PDF Desktop. Protocollo JSON v3, lettura v1/v2. Aggiornare entrambi i programmi prima dello scambio. Nessuna migrazione DB. Evitare importazioni di file vecchi dopo modifiche più recenti.
+
+### SIPAdroid 0.3.0 (SIPA desktop resta 0.72)
+- Terminologia Android: spuntisti. Il filtro "Solo presenti nella rilevazione"
+  parte deselezionato. Nessuna modifica a SQLite esistente, chiavi JSON v3,
+  schema PostgreSQL, codice Desktop o migrazioni.
+- Menu Dati ente e stampa: denominazione, ufficio, beneficiario, IBAN italiano
+  (MOD 97), modello causale, logo PNG/JPEG e testo finale. Configurazione
+  permanente per tablet, in storage privato Flet, senza collegamento al server.
+- Aprendo una rilevazione, selezionare una stampante Bluetooth Classic associata,
+  fare una prova e confermare la riuscita oppure proseguire senza stampante.
+  Si può cambiare dispositivo durante il servizio.
+- Registrare prima la presenza, poi Stampa prestampato dalla scheda dello
+  spuntista. Confermare che la stampa è riuscita e il documento è stato
+  consegnato: viene registrata la data effettiva di consegna nel campo esistente.
+  La ristampa mantiene la data originale. Consegna manuale sempre disponibile
+  secondo le regole già presenti; non si genera richiesta di pagamento per
+  presenze con versamenti registrati.
+- Supporto iniziale ESC/POS per carta 58 mm / 384 dot / 32 caratteri, collegamento
+  RFCOMM SPP. Nessuna stampa automatica su dispositivi non selezionati.
+- Consultare android/README_STAMPA.md per compilazione, configurazione,
+  collaudo, limiti e test. Nessun aggiornamento dello schema DB richiesto.

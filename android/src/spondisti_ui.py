@@ -1,13 +1,15 @@
-"""Pannello condiviso Desktop/Android. I callback persistono prima del refresh."""
+"""Pannello spuntisti Android; mantiene il contratto di scambio SIPA."""
+import asyncio
+import stampa_escpos as esc
 import flet as ft
 from datetime import date
 from spondisti_dati import id_nuovo, normalizza, vuoto, stato, filtra
 from scambio_presenze import interpreta_data, data_visibile
 
-def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, giornate=None, elimina=None, report=None, giorni=None):
+def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, giornate=None, elimina=None, report=None, giorni=None, printer=None):
     luoghi=luoghi or {}; giornate=giornate or []; giorni=giorni or {}
     if contesto and not giornate: giornate=[(int(i),n) for i,n in luoghi.items()]
-    root=ft.Column(spacing=8); query=ft.TextField(label='Cerca nome, cognome, P.IVA, CF'); solo=ft.Checkbox(label='Solo presenti nella rilevazione',value=bool(contesto),visible=bool(contesto)); lista=ft.Column(spacing=6)
+    root=ft.Column(spacing=8); query=ft.TextField(label='Cerca nome, cognome, P.IVA, CF'); solo=ft.Checkbox(label='Solo presenti nella rilevazione',value=False,visible=bool(contesto)); lista=ft.Column(spacing=6)
     anno=ft.TextField(label="Anno (vuoto = tutti)",max_length=4,keyboard_type=ft.KeyboardType.NUMBER)
     errore=ft.Text(color=ft.Colors.RED_700)
     def campo(label,value='',**kw): return ft.TextField(label=label,value=str(value if value is not None else ''),**kw)
@@ -24,7 +26,7 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
     def anagrafica(r=None):
         r=r or {'id':id_nuovo()}; fields={k:campo(label,r.get(k,'')) for k,label in [('cognome','Cognome *'),('nome','Nome *'),('partita_iva','Partita IVA'),('codice_fiscale','Codice fiscale'),('comune','Comune di residenza'),('indirizzo','Indirizzo e civico'),('note','Note')]}
         def done(): commit('anagrafiche',dict(r,**{k:f.value for k,f in fields.items()}))
-        form('Anagrafica spondista',list(fields.values()),done,lambda:scheda(r))
+        form('Anagrafica spuntista',list(fields.values()),done,lambda:scheda(r))
     def presenza(a,p=None):
         nuovo=p is None
         p=p or {'id':id_nuovo(),'spondista_id':a['id'],'giornata_id':contesto['giornata_id'] if contesto else (giornate[0][0] if giornate else 0),'data':interpreta_data(contesto['data']).isoformat() if contesto else date.today().isoformat(),'importo_dovuto':'24.00'}
@@ -82,14 +84,80 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
             page.pop_dialog()
             refresh()
         page.show_dialog(ft.AlertDialog(modal=True,
-            title=ft.Text('Elimina anagrafica spondista'),
+            title=ft.Text('Elimina anagrafica spuntista'),
             content=ft.Column([ft.Text(f"Eliminare definitivamente {a['cognome']} {a['nome']}?"),
                                ft.Text('Operazione irreversibile.'), err], tight=True),
             actions=[ft.TextButton('Annulla', on_click=lambda e: page.pop_dialog()),
                      ft.TextButton('Elimina', on_click=ok)]))
+    printing = False
+
+    async def stampa(a,p,button):
+        nonlocal printing
+        if printing:
+            return
+        printing=True
+        button.disabled=True
+        page.update()
+        dialog_open=False
+        try:
+            if not printer or not printer.address:
+                raise ValueError('Nessuna stampante selezionata: torna alle presenze e scegli Cambia stampante.')
+            archive=carica()
+            current=next((x for x in archive['presenze'] if x['id']==p['id']),None)
+            if current is None or current!=p:
+                raise ValueError('La presenza è cambiata. Riaprire la scheda.')
+            if any(v['presenza_id']==p['id'] for v in archive['versamenti']):
+                raise ValueError('Sono presenti versamenti: non stampare una nuova richiesta di pagamento.')
+            payload=esc.prestampato(esc.carica_config(),a,current,
+                                     mercato=contesto.get('giornata','') if contesto else '',
+                                     luogo=luoghi.get(str(p['giornata_id']),''))
+            await asyncio.to_thread(printer.invia,payload)
+            # La scrittura Bluetooth non prova che la carta sia uscita.
+            if page.route != '/spuntisti':
+                return
+            err=ft.Text(color=ft.Colors.RED_700)
+            def riabilita(e=None):
+                nonlocal printing
+                printing=False
+                button.disabled=False
+                page.update()
+            def chiudi(e=None):
+                page.pop_dialog()
+                riabilita()
+            def conferma(e):
+                try:
+                    latest=carica()
+                    fresh=next((x for x in latest['presenze'] if x['id']==p['id']),None)
+                    if fresh is None or fresh!=current:
+                        raise ValueError('Presenza modificata: verificare la consegna manualmente.')
+                    if not fresh.get('data_consegna'):
+                        if any(v['presenza_id']==p['id'] for v in latest['versamenti']):
+                            raise ValueError('Versamento registrato nel frattempo: verificare manualmente.')
+                        commit('presenze',dict(fresh,data_consegna=date.today().isoformat()))
+                except Exception as exc:
+                    err.value='Stampa inviata, consegna non aggiornata: '+str(exc);page.update();return
+                chiudi()
+                scheda(a)
+            page.show_dialog(ft.AlertDialog(modal=True,
+                title=ft.Text('Conferma stampa e consegna'),on_dismiss=riabilita,
+                content=ft.Column([ft.Text('Il documento è uscito correttamente ed è stato consegnato?'),err],tight=True),
+                actions=[ft.TextButton('No / annulla',on_click=chiudi),
+                         ft.Button('Sì, conferma',on_click=conferma)]))
+            dialog_open=True
+        except Exception as exc:
+            page.show_dialog(ft.AlertDialog(modal=True,
+                title=ft.Text('Stampa non completata'),
+                content=ft.Text(str(exc)+'\nLa presenza è conservata. Nessuna nuova consegna registrata. Controllare la carta prima di riprovare.'),
+                actions=[ft.TextButton('Chiudi',on_click=lambda e:page.pop_dialog())]))
+        finally:
+            if not dialog_open:
+                printing=False
+                button.disabled=False
+                page.update()
+
     def scheda(a):
         archive=carica(); a=next(x for x in archive['anagrafiche'] if x['id']==a['id']); ps=sorted([p for p in archive['presenze'] if p['spondista_id']==a['id']],key=lambda p:p['data'],reverse=True)
-        controls=[ft.TextButton('← Archivio spondisti',on_click=lambda e:refresh()),ft.Text(a['cognome']+' '+a['nome'],size=20,weight=ft.FontWeight.BOLD),ft.Text(' · '.join(filter(None,[a['partita_iva'],a['codice_fiscale'],a['comune'],a['indirizzo'],a['note']])))]
+        controls=[ft.TextButton('← Archivio spuntisti',on_click=lambda e:refresh()),ft.Text(a['cognome']+' '+a['nome'],size=20,weight=ft.FontWeight.BOLD),ft.Text(' · '.join(filter(None,[a['partita_iva'],a['codice_fiscale'],a['comune'],a['indirizzo'],a['note']])))]
         if scrivibile:
             controls.append(ft.TextButton('Modifica anagrafica',on_click=lambda e:anagrafica(a)))
             current=next((p for p in ps if contesto and p['giornata_id']==contesto['giornata_id'] and p['data']==interpreta_data(contesto['data']).isoformat()),None)
@@ -103,6 +171,11 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
             if scrivibile:
                 if not any(v['presenza_id']==p['id'] for v in archive['versamenti']):
                     items.extend([ft.TextButton('Modifica presenza / consegna',on_click=lambda e,p=p:presenza(a,p)),ft.TextButton('Elimina presenza',on_click=lambda e,p=p:elimina_record(a,'presenze',p))])
+                if printer is not None and contesto and p['giornata_id']==contesto['giornata_id'] and p['data']==interpreta_data(contesto['data']).isoformat() and not any(v['presenza_id']==p['id'] for v in archive['versamenti']):
+                    async def print_click(e,p=p,a=a):
+                        await stampa(a,p,e.control)
+                    items.append(ft.Button('Ristampa prestampato' if p.get('data_consegna') else 'Stampa prestampato',
+                                           icon=ft.Icons.PRINT,on_click=print_click))
                 items.append(ft.TextButton('Registra versamento',on_click=lambda e,p=p:versamento(a,p)))
             for v in archive['versamenti']:
                 if v['presenza_id']==p['id']:
@@ -117,7 +190,7 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
         except Exception as exc: errore.color=ft.Colors.RED_700;errore.value=str(exc)
         page.update()
     def refresh(e=None,update=True):
-        root.controls=[query,anno,solo]+([ft.Button("Esporta report PDF",on_click=esporta)] if report else [])+([ft.Button('Nuovo spondista',on_click=lambda e:anagrafica())] if scrivibile else [])+[errore,lista]
+        root.controls=[query,anno,solo]+([ft.Button("Esporta report PDF",on_click=esporta)] if report else [])+([ft.Button('Nuovo spuntista',on_click=lambda e:anagrafica())] if scrivibile else [])+[errore,lista]
         try:
             archive=carica();q=(query.value or '').casefold().strip();lista.controls=[];errore.value='';errore.color=ft.Colors.RED_700
             for a in filtra(archive,q,anno.value or ''):
@@ -128,7 +201,7 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
                 if current:
                     colore = ft.Colors.GREEN_800 if stato(current,archive['versamenti'])[0] == 'Versamento esibito' else ft.Colors.RED_700
                 lista.controls.append(ft.TextButton(content=ft.Text(label,color=colore),on_click=lambda e,a=a:scheda(a)))
-            if not lista.controls:lista.controls.append(ft.Text('Nessuno spondista corrispondente.'))
+            if not lista.controls:lista.controls.append(ft.Text('Nessuno spuntista corrispondente.'))
         except Exception as exc:errore.value=str(exc)
         if update:page.update()
     query.on_change=refresh;anno.on_change=refresh;solo.on_change=refresh;refresh(update=False);return root

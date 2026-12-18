@@ -105,7 +105,7 @@ def modifica_giornata(uid,username,giornata_id,luogo_id,giorno):
         if row is None or s.get(Luogo,luogo_id) is None:raise ValueError('Giornata o luogo inesistente.')
         if row.luogo_id!=luogo_id or row.giorno_settimana!=giorno:
             if s.scalar(select(MercatinoSpondistaPresenza.id).where(MercatinoSpondistaPresenza.giornata_id==row.id).limit(1)) is not None:
-                raise ValueError('Giornata utilizzata dagli spondisti: modifica vietata.')
+                raise ValueError('Giornata utilizzata dagli spuntisti: modifica vietata.')
             if s.scalar(select(Assegnazione.id).where(Assegnazione.giornata_id==row.id).limit(1)) is not None or s.scalar(select(Rilevazione.id).where(Rilevazione.giornata_id==row.id).limit(1)) is not None:
                 raise ValueError('La giornata è già utilizzata: per preservare lo storico non è possibile cambiarne luogo o giorno.')
         conflict=s.scalar(select(Giornata.id).where(Giornata.luogo_id==luogo_id,Giornata.giorno_settimana==giorno,Giornata.id!=row.id))
@@ -125,7 +125,7 @@ def elimina_giornata(uid,username,giornata_id):
         if s.scalar(select(Rilevazione.id).where(Rilevazione.giornata_id==row.id).limit(1)) is not None:
             raise ValueError('Impossibile eliminare: esistono rilevazioni storiche.')
         if s.scalar(select(MercatinoSpondistaPresenza.id).where(MercatinoSpondistaPresenza.giornata_id==row.id).limit(1)) is not None:
-            raise ValueError('Giornata con presenze spondisti: eliminazione vietata.')
+            raise ValueError('Giornata con presenze spuntisti: eliminazione vietata.')
         s.delete(row);log(s,username,'mercatino.giornata.elimina',str(giornata_id));s.commit()
 
 

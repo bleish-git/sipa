@@ -1,9 +1,9 @@
 [project]
 name = "sipa-presenze"
-version = "0.2.2"
+version = "0.3.0"
 description = "Modulo Android offline per la rilevazione presenze del Mercatino SIPA"
 requires-python = ">=3.11"
-dependencies = ["flet>=0.80,<1"]
+dependencies = ["flet==0.86.5", "flet-permission-handler==0.86.5", "pillow==12.2.0"]
 
 [tool.flet]
 product = "SIPAdroid"
@@ -15,6 +15,11 @@ path = "src"
 
 [tool.flet.android]
 package = "it.bleish.sipapresenze"
+dependencies = ["pyjnius"]
+
+[tool.flet.android.permission]
+"android.permission.BLUETOOTH" = { maxSdkVersion = "30" }
+"android.permission.BLUETOOTH_CONNECT" = true
 
 [tool.flet.splash]
 color = "#FFFFFF"

@@ -881,7 +881,7 @@ def main(page: ft.Page):
                     preview=ft.Text(
                         f"Data: {data_visibile(elenco['data'])} — {elenco['giornata']}\n"
                         f"Ditte: {len(elenco['ditte'])}, presenti: {len(imported['presenti'])}\n"
-                        f"Modifiche spondisti: {sum(len(x) for k,x in imported.get('modifiche_spondisti',{}).items() if k!='eliminazioni')+sum(len(x) for x in imported.get('modifiche_spondisti',{}).get('eliminazioni',{}).values())}\n"
+                        f"Modifiche spuntisti: {sum(len(x) for k,x in imported.get('modifiche_spondisti',{}).items() if k!='eliminazioni')+sum(len(x) for x in imported.get('modifiche_spondisti',{}).get('eliminazioni',{}).values())}\n"
                         'Verificare data e mercato. Verrà creata/aggiornata una BOZZA, mai confermata.')
                     error=ft.Text(color=ft.Colors.RED_700)
                     # Non si consente mai di bypassare identificativi o assegnazioni.
@@ -1043,7 +1043,7 @@ def main(page: ft.Page):
                     luoghi=labels,scrivibile=can_presence,
                     giornate=[(x['id'],x['descrizione']) for x in gs],
                     elimina=(lambda sid:elimina(uid,username,sid)) if can_edit else None, report=stampa_pdf, giorni={str(x['id']):x['giorno'] for x in gs})
-                page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Gestione spondisti'),
+                page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Gestione spuntisti'),
                     content=ft.Container(width=760,height=550,content=ft.Column([panel],scroll=ft.ScrollMode.AUTO)),
                     actions=[ft.TextButton('Chiudi',on_click=lambda e:page.pop_dialog())]))
             except Exception as exc: fail(exc)
@@ -1081,7 +1081,7 @@ def main(page: ft.Page):
                 page.update()
             except Exception as exc:summary.value='Errore: '+str(exc);page.update()
         search.on_change=refresh;state.on_change=refresh;state.on_select=refresh
-        buttons=[ft.OutlinedButton('Gestione spondisti',on_click=open_spondisti),ft.OutlinedButton('Luoghi (filtro)',on_click=select_places),
+        buttons=[ft.OutlinedButton('Gestione spuntisti',on_click=open_spondisti),ft.OutlinedButton('Luoghi (filtro)',on_click=select_places),
                  ft.OutlinedButton('Aggiorna',icon=ft.Icons.REFRESH,on_click=refresh)]
         if can_create:
             buttons.append(ft.Button('Nuova ditta',icon=ft.Icons.ADD,on_click=lambda e:edit_ditta()))
@@ -1145,7 +1145,11 @@ def main(page: ft.Page):
                     ])))
             events.controls.clear()
             for ev in list_events(40):
-                events.controls.append(ft.Text(f"{ev['time']}   |   {ev['actor']}   |   {ev['action']}   |   {ev['target']}", size=12, selectable=True))
+                # Traduzione esclusivamente grafica: codice e catena audit restano intatti.
+                azione_visibile = ev['action']
+                if azione_visibile.startswith('mercatino.spondisti.'):
+                    azione_visibile = 'mercatino.spuntisti.' + azione_visibile[len('mercatino.spondisti.'):]
+                events.controls.append(ft.Text(f"{ev['time']}   |   {ev['actor']}   |   {azione_visibile}   |   {ev['target']}", size=12, selectable=True))
             page.update()
 
         def permission_dialog(e=None):

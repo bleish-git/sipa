@@ -1,4 +1,4 @@
-"""Report PDF degli spondisti secondo i filtri attivi."""
+"""Report PDF degli spuntisti secondo i filtri attivi."""
 from datetime import datetime
 from xml.sax.saxutils import escape
 from reportlab.lib import colors
@@ -9,7 +9,7 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from output_settings import export_path
 
 def stampa_pdf(records, ricerca='', anno='', destinazione=None):
-    target=destinazione or export_path('spondisti','pdf')
+    target=destinazione or export_path('spuntisti','pdf')
     styles=getSampleStyleSheet()
     small=ParagraphStyle('cella',parent=styles['BodyText'],fontSize=8,leading=10)
     def cell(x): return Paragraph(escape(str(x if x is not None else '')),small)
@@ -21,5 +21,5 @@ def stampa_pdf(records, ricerca='', anno='', destinazione=None):
     table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e9eff5')),('GRID',(0,0),(-1,-1),.3,colors.grey),('VALIGN',(0,0),(-1,-1),'TOP'),('BACKGROUND',(0,-1),(-1,-1),colors.HexColor('#e9eff5'))]))
     doc=SimpleDocTemplate(str(target),pagesize=landscape(A4),leftMargin=14*mm,rightMargin=14*mm,topMargin=14*mm,bottomMargin=14*mm)
     def footer(c,d): c.setFont('Helvetica',8);c.drawRightString(landscape(A4)[0]-14*mm,7*mm,f'Pagina {d.page}')
-    doc.build([Paragraph('SIPA – Report spondisti',styles['Title']),Paragraph(escape(f'Anno: {anno.strip() or "Tutti"} | Ricerca: {ricerca or "Nessuna"} | Spondisti: {len(records)} | Stampa: {datetime.now():%d/%m/%Y %H:%M}'),styles['Normal']),Spacer(1,4*mm),Paragraph('Pagate: presenze con versamenti documentati a saldo dell’importo dovuto.',styles['Normal']),Spacer(1,4*mm),table],onFirstPage=footer,onLaterPages=footer)
+    doc.build([Paragraph('SIPA – Report spuntisti',styles['Title']),Paragraph(escape(f'Anno: {anno.strip() or "Tutti"} | Ricerca: {ricerca or "Nessuna"} | Spuntisti: {len(records)} | Stampa: {datetime.now():%d/%m/%Y %H:%M}'),styles['Normal']),Spacer(1,4*mm),Paragraph('Pagate: presenze con versamenti documentati a saldo dell’importo dovuto.',styles['Normal']),Spacer(1,4*mm),table],onFirstPage=footer,onLaterPages=footer)
     return target
