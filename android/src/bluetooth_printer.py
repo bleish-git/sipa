@@ -6,6 +6,16 @@ import time
 
 SPP_UUID='00001101-0000-1000-8000-00805f9b34fb'
 
+# Profilo prudenziale per CMP-20II BT. Le pause non rappresentano una
+# conferma hardware di stampa, ma riducono il rischio di perdita di dati
+# durante il risveglio, la trasmissione raster e la chiusura del socket.
+WAKE_BYTES=8
+WAKE_DELAY=0.8
+CHUNK_SIZE=128
+CHUNK_DELAY=0.045
+DRAIN_DELAY=3.0
+
+
 def _java(name):
     try:
         from jnius import autoclass
@@ -75,21 +85,32 @@ class Stampante:
                         from jnius import detach
                         detach()
                     except Exception: pass
-            timer=threading.Timer(20,timeout)
+            # Include le pause volontarie nel timeout, anche con loghi grandi.
+            chunks=(len(payload)+CHUNK_SIZE-1)//CHUNK_SIZE
+            timer=threading.Timer(35+chunks*CHUNK_DELAY+WAKE_DELAY+DRAIN_DELAY,timeout)
             timer.daemon=True
             timer.start()
             sock.connect()
             stream=sock.getOutputStream()
-            # Risveglio CMP-20II in power-save, poi invio a blocchi.
-            stream.write(0)
+            # Il manuale CMP-20II richiede almeno 2 byte innocui:
+            # in power-save l'inizio dei dati in ingresso puo' essere ignorato.
+            wake=bytearray(WAKE_BYTES)
+            stream.write(wake, 0, len(wake), pass_by_reference=False)
             stream.flush()
-            time.sleep(.25)
-            for i in range(0,len(payload),512):
-                # JNI byte[]: valori signed, nessun problema con byte > 127.
-                chunk=[b if b<128 else b-256 for b in payload[i:i+512]]
-                stream.write(chunk)
+            time.sleep(WAKE_DELAY)
+            for i in range(0,len(payload),CHUNK_SIZE):
+                if expired.is_set():
+                    raise RuntimeError('Tempo di stampa scaduto; controllare la carta prima di riprovare.')
+                # Conserva i byte senza conversione signed; invia blocchi
+                # piccoli e lascia tempo al firmware/radio di elaborarli.
+                chunk=bytearray(payload[i:i+CHUNK_SIZE])
+                stream.write(chunk, 0, len(chunk), pass_by_reference=False)
+                stream.flush()
+                time.sleep(CHUNK_DELAY)
+            # flush locale non attesta la ricezione/elaborazione remota.
+            # Lascia il collegamento aperto per drenare i dati residui.
             stream.flush()
-            time.sleep(.3)
+            time.sleep(DRAIN_DELAY)
             if expired.is_set():
                 raise RuntimeError('Tempo di stampa scaduto; controllare la carta prima di riprovare.')
         except Exception as exc:
