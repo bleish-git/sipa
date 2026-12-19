@@ -1,6 +1,7 @@
 """Pannello spuntisti Android; mantiene il contratto di scambio SIPA."""
 import asyncio
 import stampa_escpos as esc
+from stampa_ui import dialog_stampante, autorizza_bluetooth
 import flet as ft
 from datetime import date
 from spondisti_dati import id_nuovo, normalizza, vuoto, stato, filtra
@@ -88,6 +89,17 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
             await acquisisci_cie(page,permission,importa_cie)
         def done(): commit('anagrafiche',dict(r,**{k:f.value for k,f in fields.items()}))
         controls=([ft.OutlinedButton('Acquisisci da CIE',icon=ft.Icons.CAMERA_ALT,on_click=scan),avviso] if nuovo else [])
+        if printer is not None and not printer.address:
+            # Richiesta nel contesto dell'anagrafica, non all'apertura della rilevazione.
+            prompt=ft.Text('Nessuna stampante configurata. Puoi associarla ora oppure continuare senza.')
+            def aggiorna_stampante():
+                prompt.value=('Stampante salvata: '+printer.name if printer.address else
+                              'Nessuna stampante configurata. Puoi continuare senza.')
+                associa.visible=not bool(printer.address)
+                page.update()
+            associa=ft.OutlinedButton('Configura stampante Bluetooth',icon=ft.Icons.PRINT,
+                on_click=lambda e:dialog_stampante(page,printer,permission,aggiorna_stampante))
+            controls=[prompt,associa]+controls
         form('Anagrafica spuntista',controls+list(fields.values()),done,lambda:scheda(r))
     def presenza(a,p=None):
         nuovo=p is None
@@ -157,13 +169,15 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
         nonlocal printing
         if printing:
             return
+        if not printer or not printer.address:
+            if printer is not None:
+                dialog_stampante(page,printer,permission,lambda:None)
+            return
         printing=True
         button.disabled=True
         page.update()
         dialog_open=False
         try:
-            if not printer or not printer.address:
-                raise ValueError('Nessuna stampante selezionata: torna alle presenze e scegli Cambia stampante.')
             archive=carica()
             current=next((x for x in archive['presenze'] if x['id']==p['id']),None)
             if current is None or current!=p:
@@ -173,6 +187,7 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
             payload=esc.prestampato(esc.carica_config(),a,current,
                                      mercato=contesto.get('giornata','') if contesto else '',
                                      luogo=luoghi.get(str(p['giornata_id']),''))
+            await autorizza_bluetooth(permission)
             await asyncio.to_thread(printer.invia,payload)
             # La scrittura Bluetooth non prova che la carta sia uscita.
             if page.route != '/spuntisti':

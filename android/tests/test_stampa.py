@@ -17,6 +17,8 @@ import flet as ft
 from PIL import Image
 import stampa_escpos as esc
 import stampa_ui
+import bluetooth_printer as bt
+import main as app
 import spondisti_locale as db
 from spondisti_dati import id_nuovo, normalizza, vuoto
 from spondisti_ui import pannello
@@ -43,6 +45,7 @@ class FakePrinter:
         if self.fail:raise OSError('Stampante assente')
         self.payload=data
     def reset(self):self.address=self.name=None
+    def seleziona(self,address,name):self.address,self.name=address,name
 
 def controls(root):
     yield root
@@ -90,7 +93,8 @@ class StampaTest(unittest.TestCase):
         self.assertIn(b'\x1d!\x11',p)
         self.assertNotIn(b'\x1dV',esc.prova_stampa())
         self.assertNotIn(b'\x1b',esc.testo('a\x1b@b'))
-    def test_ui_conferma_errori_ristampa_e_json(self):
+    @patch('bluetooth_printer.sdk',return_value=30)
+    def test_ui_conferma_errori_ristampa_e_json(self,_sdk):
         esc.salva_config(self.config)
         d=vuoto();d['anagrafiche']=[self.a];d['presenze']=[self.p];db.salva(d)
         page=Page();printer=FakePrinter()
@@ -121,16 +125,104 @@ class StampaTest(unittest.TestCase):
         self.assertEqual(item['versione_formato'],3)
         self.assertEqual(item['modifiche_spondisti']['presenze'][0]['data_consegna'],date.today().isoformat())
     def test_scelta_stampante_e_salta(self):
-        page=Page();printer=FakePrinter();calls=[]
-        with patch('bluetooth_printer.sdk',return_value=30),patch('bluetooth_printer.associati',return_value=[('11:22:33:44:55:66','Citizen')]):
+        page=Page();printer=bt.Stampante();calls=[]
+        printer.seleziona('AA:BB:CC:DD:EE:FF','Precedente')
+        with patch.object(printer,'invia'),patch('bluetooth_printer.sdk',return_value=30),patch('bluetooth_printer.associati',return_value=[('11:22:33:44:55:66','Citizen')]):
             c=stampa_ui.scelta_stampante(page,printer,None,lambda:calls.append('ok'),lambda:calls.append('skip'),lambda:None)
             asyncio.run(c[2].on_click(None))
             c[3].value='11:22:33:44:55:66'
             asyncio.run(c[4].on_click(None))
             c[6].on_click(None)
+            self.assertEqual(bt.Stampante().name,'Citizen')
             self.assertEqual(printer.address,'11:22:33:44:55:66')
             c[7].on_click(None)
             self.assertIsNone(printer.address)
+            self.assertIsNone(bt.Stampante().address)
             self.assertEqual(calls,['ok','skip'])
+
+    def test_configurazione_stampante_persistente_e_indipendente(self):
+        printer=bt.Stampante()
+        self.assertIsNone(printer.address)
+        printer.seleziona('aa:bb:cc:dd:ee:ff','Citizen')
+        self.assertEqual(bt.Stampante().address,'AA:BB:CC:DD:EE:FF')
+        esc.salva_config(self.config)
+        with self.assertRaises(ValueError):printer.seleziona('invalid','Altro')
+        self.assertEqual(bt.Stampante().name,'Citizen')
+        printer.reset()
+        self.assertIsNone(bt.Stampante().address)
+        self.assertEqual(esc.carica_config()['ente'],self.config['ente'])
+        from archivio_locale import _folder
+        (_folder()/'stampante_bluetooth.json').write_text('invalid')
+        broken=bt.Stampante()
+        self.assertIsNone(broken.address)
+        self.assertTrue(broken.config_error)
+
+    def test_anagrafica_prompt_solo_se_non_configurata(self):
+        d=vuoto();d['anagrafiche']=[self.a];db.salva(d)
+        class StackPage(Page):
+            def __init__(self):self.stack=[]
+            @property
+            def dialog(self):return self.stack[-1] if self.stack else None
+            def show_dialog(self,d):self.stack.append(d)
+            def pop_dialog(self):self.stack.pop()
+        page=StackPage();printer=bt.Stampante()
+        root=pannello(page,db.archivio,db.salva,contesto=self.context,printer=printer)
+        button(root,'Nuovo spuntista').on_click(None)
+        form=page.dialog
+        fields={c.label:c for c in controls(form) if isinstance(c,ft.TextField)}
+        fields['Nome *'].value='Da conservare'
+        button(form,'Configura stampante Bluetooth').on_click(None)
+        chooser=page.dialog
+        with patch.object(printer,'invia'),patch('bluetooth_printer.sdk',return_value=30),patch('bluetooth_printer.associati',return_value=[('11:22:33:44:55:66','Citizen')]):
+            button(chooser,'Aggiorna dispositivi associati')
+            asyncio.run(button(chooser,'Aggiorna dispositivi associati').on_click(None))
+            next(c for c in controls(chooser) if isinstance(c,ft.Dropdown)).value='11:22:33:44:55:66'
+            asyncio.run(button(chooser,'Connetti e stampa prova').on_click(None))
+            button(chooser,'Prova riuscita: usa questa stampante').on_click(None)
+        self.assertIs(page.dialog,form)
+        self.assertEqual(fields['Nome *'].value,'Da conservare')
+        self.assertFalse(button(form,'Configura stampante Bluetooth').visible)
+        page.pop_dialog()
+        button(root,'Rossi Màrio').on_click(None)
+        button(root,'Modifica anagrafica').on_click(None)
+        with self.assertRaises(AssertionError):button(page.dialog,'Configura stampante Bluetooth')
+        page.pop_dialog()
+        printer.reset()
+        button(root,'Modifica anagrafica').on_click(None)
+        button(page.dialog,'Configura stampante Bluetooth')
+
+    def test_menu_e_apertura_rilevazione_senza_stampante(self):
+        class RoutingPage(Page):
+            width=400
+            def __init__(self):
+                super().__init__()
+                self.services=[];self.views=[];self.route='/'
+            def navigate(self,route):
+                self.route=route;self.on_route_change()
+        page=RoutingPage()
+        elenco=crea_elenco('18/12/2026',1,'Piazza','Mercato',[dict(assegnazione_id=1,ditta_id=1,denominazione='Test',posto='1')])
+        import archivio_locale
+        archivio_locale.salva(elenco,set())
+        with patch('bluetooth_printer.associati') as associati:
+            app.main(page)
+            button(page.views[-1],'Accedi').on_click(None)
+            button(page.views[-1],'Impostazioni').on_click(None)
+            self.assertEqual(page.route,'/impostazioni')
+            button(page.views[-1],'Stampante Bluetooth').on_click(None)
+            self.assertEqual(page.route,'/stampante')
+            page.on_view_pop(None)
+            self.assertEqual(page.route,'/impostazioni')
+            button(page.views[-1],'Prova lettore CIE').on_click(None)
+            self.assertEqual(page.route,'/prova-cie')
+            page.on_view_pop(None)
+            button(page.views[-1],'Dati ente e stampa').on_click(None)
+            self.assertEqual(page.route,'/config-stampa')
+            page.on_view_pop(None)
+            page.on_view_pop(None)
+            button(page.views[-1],'Mercatino · Rilevazione presenze').on_click(None)
+            button(page.views[-1],'Riprendi bozza non esportata').on_click(None)
+            button(page.views[-1],'Apri rilevazione').on_click(None)
+            self.assertEqual(page.route,'/presenze')
+            associati.assert_not_called()
 
 if __name__=='__main__':unittest.main()

@@ -1,8 +1,12 @@
 """Android Bluetooth Classic RFCOMM / SPP. Nessun dato trasmesso in rete.
 Il completamento del write NON certifica l'uscita della carta.
 """
+import json
+import os
+import re
 import threading
 import time
+from archivio_locale import _folder
 
 SPP_UUID='00001101-0000-1000-8000-00805f9b34fb'
 
@@ -56,14 +60,46 @@ class Stampante:
         self.address=None
         self.name=None
         self._lock=threading.Lock()
+        self.config_error=None
+        try:
+            path=_folder()/'stampante_bluetooth.json'
+            if path.exists():
+                data=json.loads(path.read_text(encoding='utf-8'))
+                self.address,self.name=self._valida(data['address'],data['name'])
+        except Exception as exc:
+            # Una configurazione non leggibile non impedisce la rilevazione.
+            self.config_error='Configurazione stampante non leggibile: '+str(exc)
+
+    @staticmethod
+    def _valida(address,name):
+        if not isinstance(address,str) or not re.fullmatch(r'([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}',address):
+            raise ValueError('Indirizzo Bluetooth non valido.')
+        if not isinstance(name,str) or not name.strip():
+            raise ValueError('Nome stampante non valido.')
+        return address.upper(),name.strip()
+
+    def seleziona(self,address,name):
+        address,name=self._valida(address,name)
+        path=_folder()/'stampante_bluetooth.json'
+        tmp=path.with_suffix('.tmp')
+        with tmp.open('w',encoding='utf-8') as f:
+            json.dump(dict(address=address,name=name),f,ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp,path)
+        self.address,self.name=address,name
+        self.config_error=None
 
     def reset(self):
+        # Solo su richiesta esplicita: non all'apertura della rilevazione.
+        (_folder()/'stampante_bluetooth.json').unlink(missing_ok=True)
         self.address=self.name=None
+        self.config_error=None
 
     def invia(self, payload, address=None):
         target=address or self.address
         if not target:
-            raise RuntimeError('Nessuna stampante selezionata: configurarla dalla rilevazione.')
+            raise RuntimeError('Nessuna stampante selezionata: configurarla da Impostazioni > Stampante Bluetooth.')
         if not self._lock.acquire(blocking=False):
             raise RuntimeError('Stampa già in corso.')
         sock=None

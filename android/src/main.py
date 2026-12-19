@@ -7,7 +7,7 @@ from spondisti_ui import pannello
 from bluetooth_printer import Stampante
 from stampa_ui import configurazione, scelta_stampante
 
-VERSIONE = "0.3.1"
+VERSIONE = "0.3.2"
 COPYRIGHT = "© 2026 bleish · Licenza MIT"
 
 
@@ -23,7 +23,7 @@ def main(page: ft.Page):
     messaggio_attivo = None
     picker = ft.FilePicker()
     printer = Stampante()
-    origine_stampante = "/riepilogo"
+    origine_stampante = "/impostazioni"
     try:
         import flet_permission_handler as fph
         permission = fph.PermissionHandler()
@@ -121,9 +121,8 @@ def main(page: ft.Page):
             ft.Text("Seleziona una funzione", size=19, weight=ft.FontWeight.BOLD),
             ft.Button("Mercatino · Rilevazione presenze", icon=ft.Icons.CHECKLIST,
                       on_click=lambda e: go("/inizia")),
-            ft.OutlinedButton("Lettore CIE", icon=ft.Icons.CAMERA_ALT, on_click=lettore_cie),
-            ft.OutlinedButton("Dati ente e stampa", icon=ft.Icons.SETTINGS,
-                              on_click=lambda e: go("/config-stampa")),
+            ft.OutlinedButton("Impostazioni", icon=ft.Icons.SETTINGS,
+                              on_click=lambda e: go("/impostazioni")),
             ft.OutlinedButton("Informazioni e licenza", icon=ft.Icons.INFO_OUTLINE,
                               on_click=lambda e: go("/about")),
         ])
@@ -214,21 +213,39 @@ def main(page: ft.Page):
             actions.append(ft.Text("Errore archivio locale: " + err, color=ft.Colors.RED_700))
         return make_view("/inizia", "Rilevamento presenze", actions)
 
-    def configura_stampante(origine, nuova=False):
+    def impostazioni_view():
+        return make_view("/impostazioni", "Impostazioni", [
+            ft.Button("Stampante Bluetooth", icon=ft.Icons.PRINT,
+                      on_click=lambda e: configura_stampante("/impostazioni")),
+            ft.Text("Stampante: "+(printer.name or "non configurata"),size=12),
+            ft.OutlinedButton("Prova lettore CIE", icon=ft.Icons.CAMERA_ALT,
+                              on_click=lambda e:go("/prova-cie")),
+            ft.OutlinedButton("Dati ente e stampa", icon=ft.Icons.SETTINGS,
+                              on_click=lambda e:go("/config-stampa")),
+            ft.TextButton("Indietro", on_click=lambda e:go("/menu")),
+        ])
+
+    def prova_cie_view():
+        return make_view("/prova-cie","Prova lettore CIE",[
+            ft.Text("Verifica l’acquisizione fronte/retro senza salvare i dati nell’anagrafica."),
+            ft.Button("Avvia lettore CIE",icon=ft.Icons.CAMERA_ALT,on_click=lettore_cie),
+            ft.TextButton("Indietro",on_click=lambda e:go("/impostazioni")),
+        ])
+
+    def configura_stampante(origine):
         nonlocal origine_stampante
         origine_stampante = origine
-        if nuova: printer.reset()
         go("/stampante")
 
     def stampante_view():
-        return make_view("/stampante", "Stampante della rilevazione",
-            scelta_stampante(page, printer, permission,
-                lambda:go("/presenze"), lambda:go("/presenze"),
-                lambda:go(origine_stampante)))
+        torna=lambda:go(origine_stampante)
+        return make_view("/stampante", "Stampante Bluetooth",
+            scelta_stampante(page, printer, permission, torna, torna, torna))
 
     def config_view():
-        try: controls=configurazione(page,picker,lambda:go("/menu"))
-        except Exception as exc: controls=[ft.Text("Configurazione non leggibile: "+str(exc))]
+        try: controls=configurazione(page,picker,lambda:go("/impostazioni"))
+        except Exception as exc: controls=[ft.Text("Configurazione non leggibile: "+str(exc)),
+                ft.TextButton("Indietro",on_click=lambda e:go("/impostazioni"))]
         return make_view("/config-stampa","Dati ente e stampa",controls)
 
     def riepilogo_view():
@@ -246,7 +263,7 @@ def main(page: ft.Page):
             ft.Text("Elenco: " + ", ".join(x["denominazione"] for x in elenco["ditte"][:20]) +
                     (" ..." if len(elenco["ditte"]) > 20 else "")),
             ft.Button("Apri rilevazione", icon=ft.Icons.CHECKLIST,
-                      on_click=lambda e: configura_stampante("/riepilogo", nuova=True)),
+                      on_click=lambda e: go("/presenze")),
             ft.TextButton("Indietro", on_click=lambda e: go("/inizia")),
         ])
 
@@ -365,11 +382,17 @@ def main(page: ft.Page):
         nonlocal messaggio_attivo
         route = page.route or "/"
         routes = ["/", "/menu", "/inizia", "/riepilogo", "/presenze", "/spuntisti"]
-        if route == "/config-stampa":
-            page.views = [splash_view(),home_view(),config_view()]
+        if route in ("/impostazioni","/config-stampa","/prova-cie"):
+            base=[splash_view(),home_view(),impostazioni_view()]
+            if route=="/config-stampa":base.append(config_view())
+            elif route=="/prova-cie":base.append(prova_cie_view())
+            page.views=base
         elif route == "/stampante":
-            base=[splash_view(),home_view(),inizia_view(),riepilogo_view()]
-            if origine_stampante=="/presenze": base.append(presenze_view())
+            base=[splash_view(),home_view()]
+            if origine_stampante=="/presenze":
+                base.extend([inizia_view(),riepilogo_view(),presenze_view()])
+            else:
+                base.append(impostazioni_view())
             page.views=base+[stampante_view()]
         elif route == "/about":
             page.views = [splash_view(), home_view(), about_view()]

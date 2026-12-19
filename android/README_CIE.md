@@ -32,7 +32,7 @@ il contratto JSON v3 né le funzioni stampa, presenze e versamenti.
 
 ## Utilizzo operativo
 
-Menu > Lettore CIE: consente di acquisire fronte e retro, visualizzare e
+Da SIPAdroid 0.3.2: Menu > Impostazioni > Prova lettore CIE > Avvia lettore CIE: consente di acquisire fronte e retro, visualizzare e
 verificare i dati senza salvarli nell'archivio.
 
 Rilevazione presenze > Spuntisti > Nuovo spuntista > Acquisisci da CIE:
@@ -49,9 +49,7 @@ Rilevazione presenze > Spuntisti > Nuovo spuntista > Acquisisci da CIE:
   non è un vincolo univoco sul database;
 - salvare l'anagrafica come prima. La scansione di per sé non salva nulla.
 
-Il lettore non conserva volutamente numero CIE, data/luogo di nascita,
-emissione o scadenza nell'anagrafica mercatino (che non ha tali colonne).
-I dati sono disponibili in fase di revisione. Non si può desumere
+Numero CIE, comune e data di emissione vengono proposti nelle Note dopo conferma, preservando il testo già inserito. Data/luogo di nascita e scadenza sono disponibili solo in fase di revisione. Non si può desumere
 automaticamente la P.IVA dalla CIE. L'indirizzo stampato può essere obsoleto.
 
 ## Riutilizzo in altri moduli

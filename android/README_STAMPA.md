@@ -1,4 +1,4 @@
-# SIPAdroid 0.3.0 — stampa termica degli spuntisti
+# SIPAdroid 0.3.2 — stampa termica degli spuntisti
 
 ## Aggiornamento
 
@@ -9,7 +9,7 @@ prima esportare e importare gli esiti pendenti e salvare eventuali dati locali.
 
 Dalla cartella android, nell'ambiente Python di sviluppo Flet (Linux/Windows):
 
-    python -m pip install flet==0.86.5 flet-cli==0.86.5 flet-permission-handler==0.86.5 pillow==12.2.0
+    python -m pip install flet==0.86.5 flet-cli==0.86.5 flet-permission-handler==0.86.5 flet-camera==0.86.5 pillow==12.2.0
     python -m unittest discover -s tests -v
     flet build apk
 
@@ -23,17 +23,24 @@ gestite dalle impostazioni Android, senza scansione diretta in SIPAdroid.
 
 ## Primo utilizzo
 
-1. Menu > Dati ente e stampa: inserire denominazione, ufficio, intestatario,
+1. Menu > Impostazioni > Dati ente e stampa: inserire denominazione, ufficio, intestatario,
    IBAN ufficiale verificato, causale e logo. Il modello supporta
    {nominativo}, {nome}, {cognome}, {data_presenza}, {mercato}, {luogo}.
    Il logo viene ridimensionato e reso monocromatico. I dati sono persistenti
    sul singolo tablet; non sono sincronizzati con le altre postazioni.
 2. Associare la Citizen nelle impostazioni Bluetooth Android. Impostarla in
    emulazione ESC/POS, non CPCL. Accenderla.
-3. Importare/riprendere la rilevazione, premere Apri rilevazione. Premere
-   Aggiorna dispositivi associati, scegliere il dispositivo per nome e MAC,
-   Connetti e stampa prova; controllare testo e logo se configurato. Premere
-   Prova riuscita: usa questa stampante. Oppure Prosegui senza stampante.
+3. Menu > Impostazioni > Stampante Bluetooth: premere Aggiorna dispositivi
+   associati, scegliere il dispositivo per nome e MAC, Connetti e stampa prova;
+   controllare testo e logo se configurato. Premere Prova riuscita: usa questa
+   stampante. La scelta resta salvata nel dispositivo anche chiudendo l'app.
+   Indietro conserva la scelta precedente; Rimuovi stampante salvata la cancella
+   da SIPAdroid senza disassociare il dispositivo in Android.
+   Apri rilevazione accede direttamente alle presenze, anche senza stampante.
+   Se manca la scelta, Nuovo spuntista e Modifica anagrafica mostrano una
+   richiesta non obbligatoria di configurazione. Il modulo resta aperto con
+   i dati digitati. È anche possibile cambiare stampante dalle presenze o,
+   se manca, configurarla premendo Stampa prestampato (poi ripremere per stampare).
 4. Gestione spuntisti: il filtro Solo presenti nella rilevazione è inizialmente
    disattivato. Registrare la presenza salvando, poi premere Stampa prestampato
    nella scheda della presenza corrente. Confermare materialmente la stampa e
@@ -45,7 +52,7 @@ gestite dalle impostazioni Android, senza scansione diretta in SIPAdroid.
 
 ## Collaudo su tablet (da eseguire prima dell'uso operativo)
 - Avviare senza stampante, verificare la consegna cartacea manuale.
-- Selezionare stampante A, stampare prova; chiudere/riprendere l'app e usare B.
+- Selezionare A, confermare la prova; chiudere/riprendere l'app e aprire una nuova rilevazione: A deve restare selezionata. Cambiare in B e verificare la persistenza. Annullare la configurazione senza perdere A o B.
 - Provare stampante spenta, Bluetooth disabilitato, permesso negato e carta
   terminata. La presenza deve restare e la consegna non deve cambiare.
 - Stampare un nome con accenti, logo, importo e IBAN completo. Verificare che
@@ -63,7 +70,7 @@ formattazione ESC/POS, la configurazione locale, i controlli Flet Python,
 la scelta simulata della stampante e il flusso di conferma/consegna/JSON.
 Non attestano la comunicazione radio. Il socket SPP viene aperto per ogni
 stampa, chiuso dopo l'invio; niente reinvio automatico dopo errore, per
-evitare duplicati. La scelta resta in memoria per la sessione operativa.
+evitare duplicati. Nome e MAC della stampante confermata restano in stampante_bluetooth.json nello storage privato Flet, indipendentemente da bozza, archivio e configurazione ente.
 Il trasferimento dati non attesta l'effettiva uscita della carta, dunque
 serve conferma operatore. Non è integrato PagoPA: il modulo separato può
 essere esteso quando saranno definiti gli identificativi ufficiali.

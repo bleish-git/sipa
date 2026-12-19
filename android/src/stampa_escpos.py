@@ -118,7 +118,7 @@ class EscPos:
 def prova_stampa(logo=""):
     p=EscPos()
     p.logo(logo)
-    p.line('SIPAdroid 0.3.0',1,True,tall=True)
+    p.line('SIPAdroid 0.3.2',1,True,tall=True)
     p.line('PROVA DI STAMPA',1,True)
     p.line('à è é ì ò ù  € 24,00',1)
     p.divider()

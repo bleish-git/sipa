@@ -1,6 +1,6 @@
 [project]
 name = "sipa-presenze"
-version = "0.3.1"
+version = "0.3.2"
 description = "Modulo Android offline per la rilevazione presenze del Mercatino SIPA"
 requires-python = ">=3.11"
 dependencies = ["flet==0.86.5", "flet-permission-handler==0.86.5", "pillow==12.2.0", "flet-camera==0.86.5"]
