@@ -7,7 +7,7 @@ from spondisti_ui import pannello
 from bluetooth_printer import Stampante
 from stampa_ui import configurazione, scelta_stampante
 
-VERSIONE = "0.3.0"
+VERSIONE = "0.3.1"
 COPYRIGHT = "© 2026 bleish · Licenza MIT"
 
 
@@ -110,6 +110,10 @@ def main(page: ft.Page):
             )],
         )
 
+    async def lettore_cie(e):
+        from cie_ui import acquisisci_cie
+        await acquisisci_cie(page,permission)
+
     def home_view():
         """Menu modulare: altre funzioni potranno essere inserite qui."""
         return make_view("/menu", "SIPAdroid", [
@@ -117,6 +121,7 @@ def main(page: ft.Page):
             ft.Text("Seleziona una funzione", size=19, weight=ft.FontWeight.BOLD),
             ft.Button("Mercatino · Rilevazione presenze", icon=ft.Icons.CHECKLIST,
                       on_click=lambda e: go("/inizia")),
+            ft.OutlinedButton("Lettore CIE", icon=ft.Icons.CAMERA_ALT, on_click=lettore_cie),
             ft.OutlinedButton("Dati ente e stampa", icon=ft.Icons.SETTINGS,
                               on_click=lambda e: go("/config-stampa")),
             ft.OutlinedButton("Informazioni e licenza", icon=ft.Icons.INFO_OUTLINE,
@@ -351,7 +356,7 @@ def main(page: ft.Page):
     def spondisti_view():
         if not elenco: return make_view('/spuntisti','Gestione spuntisti',[ft.Text('Nessuna rilevazione caricata.')])
         labels=dict(elenco.get('luoghi_spondisti',{}));labels[str(elenco['giornata_id'])]=elenco['luogo']
-        panel=pannello(page,spondisti.archivio,spondisti.salva,contesto=elenco,luoghi=labels,giorni=elenco.get('giorni_spondisti',{}),printer=printer)
+        panel=pannello(page,spondisti.archivio,spondisti.salva,contesto=elenco,luoghi=labels,giorni=elenco.get('giorni_spondisti',{}),printer=printer,permission=permission)
         return make_view('/spuntisti','Gestione spuntisti',[
             ft.Text(f"{elenco['luogo']} – {data_visibile(elenco['data'])}"),
             ft.Button('Torna alle presenze assegnatari',on_click=lambda e:go('/presenze')),panel])

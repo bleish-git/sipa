@@ -1,9 +1,9 @@
 [project]
 name = "sipa-presenze"
-version = "0.3.0"
+version = "0.3.1"
 description = "Modulo Android offline per la rilevazione presenze del Mercatino SIPA"
 requires-python = ">=3.11"
-dependencies = ["flet==0.86.5", "flet-permission-handler==0.86.5", "pillow==12.2.0"]
+dependencies = ["flet==0.86.5", "flet-permission-handler==0.86.5", "pillow==12.2.0", "flet-camera==0.86.5"]
 
 [tool.flet]
 product = "SIPAdroid"
@@ -17,9 +17,20 @@ path = "src"
 package = "it.bleish.sipapresenze"
 dependencies = ["pyjnius"]
 
+proguard_rules = [
+    "-dontwarn com.google.mlkit.vision.text.chinese.**",
+    "-dontwarn com.google.mlkit.vision.text.devanagari.**",
+    "-dontwarn com.google.mlkit.vision.text.japanese.**",
+    "-dontwarn com.google.mlkit.vision.text.korean.**",
+    "-keep class com.google.mlkit.vision.text.** { *; }",
+    "-keep class com.google.mlkit.vision.common.** { *; }",
+    "-keep class com.google.android.gms.tasks.** { *; }",
+]
+
 [tool.flet.android.permission]
 "android.permission.BLUETOOTH" = { maxSdkVersion = "30" }
 "android.permission.BLUETOOTH_CONNECT" = true
+"android.permission.CAMERA" = true
 
 [tool.flet.splash]
 color = "#FFFFFF"
@@ -27,3 +38,6 @@ dark_color = "#FFFFFF"
 
 [tool.flet.flutter.pubspec.dependency_overrides]
 jni = "^1.1.0"
+
+[tool.flet.flutter.pubspec.dependencies]
+google_mlkit_text_recognition = "0.15.1"

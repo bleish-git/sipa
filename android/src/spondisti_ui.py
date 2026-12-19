@@ -6,7 +6,7 @@ from datetime import date
 from spondisti_dati import id_nuovo, normalizza, vuoto, stato, filtra
 from scambio_presenze import interpreta_data, data_visibile
 
-def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, giornate=None, elimina=None, report=None, giorni=None, printer=None):
+def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, giornate=None, elimina=None, report=None, giorni=None, printer=None, permission=None):
     luoghi=luoghi or {}; giornate=giornate or []; giorni=giorni or {}
     if contesto and not giornate: giornate=[(int(i),n) for i,n in luoghi.items()]
     root=ft.Column(spacing=8); query=ft.TextField(label='Cerca nome, cognome, P.IVA, CF'); solo=ft.Checkbox(label='Solo presenti nella rilevazione',value=False,visible=bool(contesto)); lista=ft.Column(spacing=6)
@@ -24,9 +24,29 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
             except Exception as exc: err.value=str(exc);page.update()
         page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text(titolo),content=ft.Container(width=520,height=min(540,max(280,(page.height or 650)-210)),content=ft.Column(controls+[err],scroll=ft.ScrollMode.AUTO)),actions=([ft.TextButton('Elimina',on_click=lambda e:(page.pop_dialog(),on_delete()))] if on_delete else [])+[ft.TextButton('Annulla',on_click=lambda e:page.pop_dialog()),ft.Button('Salva',on_click=ok)]))
     def anagrafica(r=None):
+        nuovo=r is None
         r=r or {'id':id_nuovo()}; fields={k:campo(label,r.get(k,'')) for k,label in [('cognome','Cognome *'),('nome','Nome *'),('partita_iva','Partita IVA'),('codice_fiscale','Codice fiscale'),('comune','Comune di residenza'),('indirizzo','Indirizzo e civico'),('note','Note')]}
+        avviso=ft.Text(size=12,color=ft.Colors.ORANGE_900)
+        def importa_cie(dati):
+            from cie_parser import dati_spuntista
+            dati=dati_spuntista(dati)
+            # Campo già compilato manualmente: non sovrascriverlo.
+            skipped=[]
+            for k,v in dati.items():
+                if not (fields[k].value or '').strip():fields[k].value=v
+                elif fields[k].value.strip().casefold()!=v.casefold():skipped.append(fields[k].label)
+            avviso.value='Dati proposti: verifica e completa prima di salvare.'
+            if skipped:avviso.value+=' Campi già compilati non modificati: '+', '.join(skipped)+'.'
+            cf=(fields['codice_fiscale'].value or '').strip().upper()
+            if cf and any(a['id']!=r['id'] and a['codice_fiscale'].strip().upper()==cf for a in carica()['anagrafiche']):
+                avviso.value+=' Attenzione: codice fiscale già presente nell’archivio locale.'
+            page.update()
+        async def scan(e):
+            from cie_ui import acquisisci_cie
+            await acquisisci_cie(page,permission,importa_cie)
         def done(): commit('anagrafiche',dict(r,**{k:f.value for k,f in fields.items()}))
-        form('Anagrafica spuntista',list(fields.values()),done,lambda:scheda(r))
+        controls=([ft.OutlinedButton('Acquisisci da CIE',icon=ft.Icons.CAMERA_ALT,on_click=scan),avviso] if nuovo else [])
+        form('Anagrafica spuntista',controls+list(fields.values()),done,lambda:scheda(r))
     def presenza(a,p=None):
         nuovo=p is None
         p=p or {'id':id_nuovo(),'spondista_id':a['id'],'giornata_id':contesto['giornata_id'] if contesto else (giornate[0][0] if giornate else 0),'data':interpreta_data(contesto['data']).isoformat() if contesto else date.today().isoformat(),'importo_dovuto':'24.00'}
