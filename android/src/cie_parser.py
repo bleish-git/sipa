@@ -22,42 +22,73 @@ class Line:
     right: int = 0
     bottom: int = 0
 
-DATE_RE = r'(?<!\d)(\d{1,2})[./ -](\d{1,2})[./ -](\d{4})(?!\d)'
+DATE_RE = r'(?<!\d)(\d{1,2})\s*[./,\-–·]\s*(\d{1,2})\s*[./,\-–·]\s*(\d{4})(?!\d)|(?<!\d)(\d{1,2})\s+(\d{1,2})\s+(\d{4})(?!\d)'
 SERIAL_RE = r'(?<![A-Z0-9])([A-Z]{2}\d{5}[A-Z]{2})(?![A-Z0-9])'
 CF_RE = r'(?<![A-Z0-9])([A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z])(?![A-Z0-9])'
-LABELS = {
-    'cognome':r'COGNOME(?:\s*[/|]\s*SURNAME)?',
-    'nome':r'NOME(?:\s*[/|]\s*(?:GIVEN NAMES?|NAME))?',
-    'nascita':r'(?:LUOGO\s+E\s+DATA\s+DI\s+NASCITA|LUOGO\s+DI\s+NASCITA|DATA\s+DI\s+NASCITA)(?:\s*[/|]\s*(?:PLACE AND DATE OF BIRTH|PLACE OF BIRTH|DATE OF BIRTH))?',
-    'data_emissione':r'(?:DATA\s+DI\s+EMISSIONE|EMISSIONE|RILASCIO)(?:\s*[/|]\s*(?:ISSUING DATE|DATE OF ISSUE|ISSUE DATE|ISSUING|ISSUE))?',
-    'data_scadenza':r'(?:DATA\s+DI\s+SCADENZA|SCADENZA)(?:\s*[/|]\s*(?:DATE OF EXPIRY|EXPIRY DATE|EXPIRATION DATE|EXPIRY))?',
-    'comune_rilascio':r'(?:COMUNE DI RILASCIO|COMUNE DI|COMUNE|MUNICIPALIT[ÀA])(?:\s*[/|]\s*(?:MUNICIPALITY|ISSUING AUTHORITY))?',
-    'sesso':r'SESSO(?:\s*[/|]\s*SEX)?',
-    'cittadinanza':r'CITTADINANZA(?:\s*[/|]\s*NATIONALITY)?',
-    'codice_fiscale':r'CODICE FISCALE(?:\s*[/|]\s*(?:FISCAL CODE|TAX CODE))?',
-    'residenza_documento':r'(?:INDIRIZZO DI RESIDENZA|RESIDENZA)(?:\s*[/|]\s*(?:RESIDENCE|ADDRESS))?',
-    '_statura':r'STATURA(?:\s*[/|]\s*HEIGHT)?',
-    '_atto':r'(?:ESTREMI ATTO DI NASCITA|ATTO DI NASCITA|NOTIZIA)(?:\s*[/|]\s*[^:]+)?',
-    '_genitori':r'(?:COGNOME E NOME DEL PADRE E DELLA MADRE|GENITORI)(?:\s*[/|]\s*[^:]+)?',
+# Etichette italiane e inglesi indipendenti: ML Kit può restituire
+# una sola riga bilingue, due righe o la traduzione unita al dato.
+ITALIAN = {
+    'cognome':r'COGNOME',
+    'nome':r'NOME',
+    'nascita':r'(?:LUOGO\s+E\s+DATA\s+DI\s+NASCITA|LUOGO\s+DI\s+NASCITA|DATA\s+DI\s+NASCITA)',
+    'data_emissione':r'(?:DATA\s+DI\s+EMISSIONE|EMISSIONE|RILASCIO)',
+    'data_scadenza':r'(?:DATA\s+DI\s+SCADENZA|SCADENZA)',
+    'comune_rilascio':r'(?:COMUNE DI RILASCIO|COMUNE DI|COMUNE|MUNICIPALIT[ÀA])',
+    'sesso':r'SESSO',
+    'cittadinanza':r'CITTADINANZA',
+    'codice_fiscale':r'CODICE FISCALE',
+    'residenza_documento':r'(?:INDIRIZZO\s+DI\s+RESIDENZA|RESIDENZA)',
+    '_statura':r'STATURA',
+    '_atto':r'(?:ESTREMI\s+(?:DELL[’\']?\s*)?ATTO DI NASCITA|ATTO DI NASCITA|NOTIZIA)',
+    '_genitori':r'(?:COGNOME E NOME DEL PADRE E DELLA MADRE|GENITORI)',
+    '_firma':r'FIRMA',
+    '_can':r'(?:CAN|CARD ACCESS NUMBER)',
 }
+ENGLISH = {
+    'cognome':r'SURNAME',
+    'nome':r'(?:GIVEN NAMES?|NAME)',
+    'nascita':r'(?:PLACE\s+AND\s+DATE\s+OF\s+BIRTH|PLACE\s+OF\s+BIRTH|DATE\s+OF\s+BIRTH)',
+    'data_emissione':r'(?:ISSUING DATE|DATE OF ISSUE|ISSUE DATE|ISSUING|ISSUE)',
+    'data_scadenza':r'(?:DATE OF EXPIRY|EXPIRY DATE|EXPIRATION DATE|EXPIRY)',
+    'comune_rilascio':r'(?:MUNICIPALITY|ISSUING AUTHORITY)',
+    'sesso':r'SEX',
+    'cittadinanza':r'NATIONALITY',
+    'codice_fiscale':r'(?:FISCAL CODE|TAX CODE)',
+    'residenza_documento':r'(?:RESIDENCE ADDRESS|ADDRESS OF RESIDENCE|RESIDENCE|ADDRESS)',
+    '_statura':r'HEIGHT',
+    '_atto':r'(?:BIRTH CERTIFICATE|BIRTH RECORD)',
+    '_genitori':r'(?:PARENTS|FATHER AND MOTHER)',
+    '_firma':r'SIGNATURE',
+}
+LABELS = {k: v for k,v in ITALIAN.items()}
 
 def clean(x): return ' '.join(x.upper().split())
 
 def _label(s):
-    for key, pattern in LABELS.items():
-        match = re.match(pattern+r'(?=\s|:|$)', clean(s))
+    s=clean(s).lstrip('/|\\ ')
+    # Prima le etichette più lunghe, evitando che un prefisso corto
+    # (COMUNE, NOME) intercetti un'altra etichetta.
+    for key in sorted(ITALIAN,key=lambda k: -len(ITALIAN[k])):
+        it=ITALIAN[key]; en=ENGLISH.get(key)
+        boundary=r'(?=\s|[:/|\\]|$)'
+        both=re.match(it+r'(?:\s*[/|\\]\s*|\s+)'+en+boundary,s) if en else None
+        match=both or re.match(it+boundary,s)
         if match:
-            tail=clean(s)[match.end():]
-            if key in ('nome','cognome') and tail.strip() and '/' not in match.group() and not tail.lstrip().startswith(':'):
+            tail=s[match.end():]
+            if key in ('nome','cognome') and not both and tail.strip(' /|\\') and not tail.lstrip().startswith(':'):
                 continue
-            return key, tail.strip(' :/-')
-    return None, ''
+            return key,tail.strip(' :/|\\-')
+    for key in sorted(ENGLISH,key=lambda k:-len(ENGLISH[k])):
+        match=re.match(ENGLISH[key]+r'(?=\s|[:/|\\]|$)',s)
+        if match:
+            return key,s[match.end():].strip(' :/|\\-')
+    return None,''
 
 def _date(s):
-    m=re.search(DATE_RE,s)
-    if m:
-        try: return date(int(m[3]),int(m[2]),int(m[1])).strftime('%d/%m/%Y')
-        except ValueError: pass
+    for m in re.finditer(DATE_RE,s):
+        d,mo,y=m.groups()[:3] if m[1] else m.groups()[3:]
+        try: return date(int(y),int(mo),int(d)).strftime('%d/%m/%Y')
+        except ValueError: continue
     return ''
 
 def _iso(s):
@@ -68,37 +99,129 @@ def _iso(s):
 def _name(s):
     return s if s and len(s)<=100 and all(c.isalpha() or c in " -'’" for c in s) else ''
 
-def _candidate(lines, index, tail, multi=False):
-    if tail: return tail
-    origin=lines[index]
-    if not origin.bottom:
-        out=[]
-        for ln in lines[index+1:index+(4 if multi else 2)]:
-            if _label(ln.text)[0] or '<' in ln.text: break
-            out.append(clean(ln.text))
-        return ' '.join(out)
+def _geometry(ln):
+    return ln.right>ln.x and ln.bottom>ln.y
+
+def _near(origin, ln, key):
+    """Associa le righe per sovrapposizione e allineamento, non per indice."""
     h=max(8,origin.bottom-origin.y)
-    opts=[]
-    for j,ln in enumerate(lines):
-        if j==index or ln.y<origin.bottom-h*.3 or ln.y>origin.bottom+5*h:continue
-        if not (origin.x-h*2 <= ln.x <= origin.right+h*2):continue
-        if ln.x>origin.x+max(h*3,(origin.right-origin.x)*.6):continue
-        opts.append((ln.y,abs(ln.x-origin.x),ln))
+    lh=max(8,ln.bottom-ln.y)
+    if ln.y < origin.bottom-max(h,lh)*.35:
+        return False
+    if ln.y-origin.bottom > max(h,lh)*(9 if key=='residenza_documento' else 6):
+        return False
+    overlap=min(origin.right,ln.right)-max(origin.x,ln.x)
+    # Sul retro l'indirizzo può essere molto più largo dell'etichetta,
+    # oppure iniziare a sinistra della stessa.
+    if key=='residenza_documento':
+        return overlap>=-2*max(h,lh) or abs(origin.x-ln.x)<=4*max(h,lh)
+    return (abs(origin.x-ln.x)<=3*max(h,lh) or
+            overlap>=.35*min(origin.right-origin.x,ln.right-ln.x))
+
+def _mrz_like(text):
+    return '<' in text or '«' in text or bool(re.fullmatch(r'[A-Z0-9]{30}',text))
+
+def _looks_value(key, text):
+    if not text or _mrz_like(text):return False
+    if key in ('data_emissione','data_scadenza'):return bool(_date(text))
+    if key=='sesso':return text in ('M','F')
+    if key=='cittadinanza':return bool(re.fullmatch(r'[A-Z]{3}',text))
+    if key in ('nome','cognome','comune_rilascio'):return bool(_name(text))
+    if key=='codice_fiscale':return bool(re.search(CF_RE,text))
+    if key=='residenza_documento':
+        return not (re.fullmatch(CF_RE,text) or re.fullmatch(SERIAL_RE,text) or _date(text))
+    return True
+
+def _candidate(lines,index,tail,key):
+    origin=lines[index]
+    multi=key in ('residenza_documento','nascita')
     out=[]
-    for _,__,ln in sorted(opts,key=lambda x:x[:2]):
-        if _label(ln.text)[0] or '<' in ln.text:break
-        if out and not multi:break
-        out.append(clean(ln.text))
-        if len(out)==2:break
+    geom=_geometry(origin)
+    if geom:
+        # Esclude le righe appartenenti a una diversa colonna o a
+        # un'altra etichetta più vicina sulla stessa fascia verticale.
+        opts=[]
+        for j,ln in enumerate(lines):
+            if j==index or not _geometry(ln) or not _near(origin,ln,key):continue
+            competing=False
+            for other in lines:
+                k,_=_label(other.text)
+                if not k or k==key or not _geometry(other):continue
+                if other.y < origin.y-max(8,origin.bottom-origin.y):continue
+                if other.y>=ln.y or not _near(other,ln,k):continue
+                if abs(other.x-ln.x)+max(8,other.bottom-other.y)*.5 < abs(origin.x-ln.x):
+                    competing=True;break
+            if not competing:opts.append(ln)
+        opts.sort(key=lambda ln:(ln.y,ln.x))
+    else:
+        opts=lines[index+1:index+(9 if multi else 5)]
+    # Il dato può essere sulla stessa riga della label.
+    if tail:
+        if _looks_value(key,tail):
+            out.append(tail)
+            if not multi:return tail
+        else:
+            # Una traduzione non è mai un valore anagrafico.
+            k,_=_label(tail)
+            if k!=key:return ''
+    for ln in opts:
+        text=clean(ln.text)
+        if not text:continue
+        k,rest=_label(text)
+        if k:
+            if k!=key:break
+            # Seconda riga inglese: saltala, oppure usa il solo dato
+            # eventualmente presente dopo la traduzione.
+            if not rest:continue
+            text=rest
+        if _mrz_like(text):break
+        if not _looks_value(key,text):
+            # Non cercare una data o un valore in campi successivi.
+            break
+        if not multi:return text
+        if out and key=='nascita' and _date(' '.join(out)) and re.sub(DATE_RE,'',' '.join(out)).strip(' ,-/'):
+            break
+        if text not in out:out.append(text)
+        if len(out)>=(4 if key=='residenza_documento' else 3):break
     return ' '.join(out)
+
+def _date_affiancate(lines):
+    # ML Kit può fondere le due etichette (e le rispettive date)
+    # in un'unica riga OCR. Associa per ordine SOLO se ci sono
+    # esattamente due date valide e due etichette distinte.
+    out={}
+    pattern=re.compile(r'(?<![A-Z])(?:EMISSIONE|SCADENZA)(?![A-Z])')
+    for i,ln in enumerate(lines):
+        txt=clean(ln.text)
+        labels=list(pattern.finditer(txt))
+        if len(labels)!=2 or labels[0][0]==labels[1][0]:continue
+        keys=['data_emissione' if m[0]=='EMISSIONE' else 'data_scadenza' for m in labels]
+        values=[_date(m[0]) for m in re.finditer(DATE_RE,txt)]
+        if not values and i+1<len(lines):
+            nxt=lines[i+1];row=clean(nxt.text)
+            if _label(row)[0] or _mrz_like(row):continue
+            if _geometry(ln) and _geometry(nxt) and not _near(ln,nxt,'data_emissione'):continue
+            if re.sub(DATE_RE,'',row).strip(' ,;|-'):continue
+            values=[_date(m[0]) for m in re.finditer(DATE_RE,row)]
+        if len(values)==2 and all(values):
+            out.update(zip(keys,values))
+    return out
 
 def _labels(lines):
     out={}
     for i,ln in enumerate(lines):
         k,tail=_label(ln.text)
+        if k in ('data_emissione','data_scadenza') and re.search(r'\b(?:EMISSIONE|SCADENZA)\b',tail):continue
         if k and not k.startswith('_'):
-            val=_candidate(lines,i,tail,k in ('residenza_documento','nascita'))
-            if val and k not in out:out[k]=val
+            val=_candidate(lines,i,tail,k)
+            if not val:continue
+            # Le etichette separate possono produrre una seconda lettura
+            # parziale; conserva quella che contiene più informazione.
+            if k not in out:out[k]=val
+            elif k in ('nascita','residenza_documento') and len(val)>len(out[k]) and out[k] in val:
+                out[k]=val
+    for k,v in _date_affiancate(lines).items():
+        out.setdefault(k,v)
     return out
 
 def check_digit(s):
@@ -149,7 +272,7 @@ def _residence(s):
     if not s:return '', ''
     street=r"(?:VIALE|VIA|PIAZZALE|PIAZZA|CORSO|CONTRADA|C\.DA|VICOLO|VICO|STRADA|LARGO|LOCALIT[ÀA]|LOC\.)\s+.+"
     town=r"[A-ZÀÈÉÌÒÙ'’ -]+?(?:\s*\([A-Z]{2}\))?"
-    m=re.fullmatch(r'('+town+r')\s*[-,; ]+\s*('+street+r')',s)
+    m=re.fullmatch(r'(?:\d{5}\s+)?('+town+r')\s*[-,; ]+\s*('+street+r')',s)
     if m and not re.search(r'\b(?:VIA|VIALE|PIAZZA|CONTRADA|CORSO)\b',m[1]):
         return m[1].strip(),m[2].strip()
     # Comune dopo numero civico, con o senza CAP e provincia.
@@ -161,6 +284,30 @@ def _residence(s):
     if re.fullmatch(town,s) and re.search(r'\([A-Z]{2}\)$',s):return s,''
     return '',''
 
+def _residenza_senza_label(lines):
+    # Fallback prudenziale sul SOLO retro: una riga di indirizzo
+    # riconoscibile e un comune adiacente con provincia esplicita.
+    # Non ricavare mai la residenza da altri dati anagrafici.
+    hits=[]
+    for i,ln in enumerate(lines):
+        text=clean(ln.text)
+        if _label(text)[0] or _mrz_like(text):continue
+        town,street=_residence(text)
+        if not street or not re.search(r'\d',street):continue
+        candidate=text
+        if not town:
+            for j in (i-1,i+1):
+                if not 0<=j<len(lines):continue
+                neighbor=lines[j];t=clean(neighbor.text)
+                if _label(t)[0] or not re.fullmatch(r'(?:\d{5}\s+)?[A-ZÀÈÉÌÒÙ\'’ -]+\s*\([A-Z]{2}\)',t):continue
+                if _geometry(ln) and _geometry(neighbor):
+                    if abs(ln.y-neighbor.y)>4*max(8,ln.bottom-ln.y,neighbor.bottom-neighbor.y):continue
+                    if min(ln.right,neighbor.right)<max(ln.x,neighbor.x):continue
+                candidate=(t+' '+text) if j<i else (text+' '+t)
+                break
+        hits.append(candidate)
+    return hits[0] if len(set(hits))==1 else ''
+
 def parse(front,back):
     """Restituisce dati proposti e avvisi; non conserva immagini né salva dati."""
     front=list(front);back=list(back); f=_labels(front);b=_labels(back)
@@ -168,10 +315,10 @@ def parse(front,back):
     for k in ('cognome','nome','comune_rilascio'):
         out[k]=_name(f.get(k,''))
     n=f.get('nascita','');out['data_nascita']=_date(n)
-    out['luogo_nascita']=re.sub(DATE_RE,'',n).strip(' ,-/') if out['data_nascita'] else ''
+    out['luogo_nascita']=re.sub(DATE_RE,'',n).strip(' ,-/')
     for k in ('data_emissione','data_scadenza'):out[k]=_date(f.get(k,''))
     out['sesso']=f.get('sesso','') if f.get('sesso') in ('M','F') else ''
-    out['cittadinanza']=_name(f.get('cittadinanza',''))
+    out['cittadinanza']=f.get('cittadinanza','') if re.fullmatch(r'[A-Z]{3}',f.get('cittadinanza','')) else ''
     serials=set(re.findall(SERIAL_RE,' '.join(clean(x.text) for x in front)))
     if len(serials)==1:out['numero_cie']=serials.pop()
     cf=set(re.findall(CF_RE,' '.join(clean(x.text) for x in back)))
@@ -179,14 +326,19 @@ def parse(front,back):
         v=cf.pop();out['codice_fiscale']=v
         if not valid_cf(v):warnings.append('Codice fiscale: carattere di controllo non valido; verificare.')
     out['residenza_documento']=b.get('residenza_documento','')
+    if not out['residenza_documento']:
+        out['residenza_documento']=_residenza_senza_label(back)
+        if out['residenza_documento']:
+            warnings.append('Residenza individuata senza etichetta certa: verificare sul retro.')
     out['comune'],out['indirizzo']=_residence(out['residenza_documento'])
     if out['residenza_documento'] and not (out['comune'] and out['indirizzo']):warnings.append('Residenza: separare o completare comune e indirizzo a mano.')
+    if back and not out['residenza_documento']:warnings.append('Residenza non rilevata: verificare il retro e inserire manualmente.')
     mrz=_mrz(back)
     if mrz:
         for k in ('numero_cie','cognome','nome','sesso','cittadinanza'):
             if out[k] and _norm_name(out[k])!=_norm_name(mrz[k]) and k in ('cognome','nome'):
                 warnings.append(FIELDS[k]+': fronte e MRZ non coincidono (possibile abbreviazione).')
-            elif out[k] and k in ('numero_cie','sesso') and out[k]!=mrz[k]:warnings.append(FIELDS[k]+': fronte e MRZ non coincidono.')
+            elif out[k] and k in ('numero_cie','sesso','cittadinanza') and out[k]!=mrz[k]:warnings.append(FIELDS[k]+': fronte e MRZ non coincidono.')
             elif not out[k]:out[k]=mrz[k]
         for k,raw in [('data_nascita','nascita_yy'),('data_scadenza','scadenza_yy')]:
             d=_iso(out[k]); value=mrz[raw]
