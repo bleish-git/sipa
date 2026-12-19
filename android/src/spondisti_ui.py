@@ -6,6 +6,39 @@ from datetime import date
 from spondisti_dati import id_nuovo, normalizza, vuoto, stato, filtra
 from scambio_presenze import interpreta_data, data_visibile
 
+def _note_con_cie(note, dati):
+    """Integra solo gli estremi confermati; non sovrascrive le note manuali."""
+    original = note or ''
+    labels = (
+        ('numero_cie', 'Numero CIE'),
+        ('comune_rilascio', 'Comune di emissione'),
+        ('data_emissione', 'Data di emissione'),
+    )
+    righe = []
+    for key, label in labels:
+        # Non inserire campi vuoti né consentire che un valore OCR
+        # multilinea venga interpretato come una nuova annotazione.
+        value = ' '.join(str(dati.get(key) or '').split())
+        if not value:
+            continue
+        prefisso = label + ':'
+        existing = [line.strip()[len(prefisso):].strip()
+                    for line in original.splitlines()
+                    if line.strip().casefold().startswith(prefisso.casefold())]
+        if existing:
+            if any(v.casefold() != value.casefold() for v in existing):
+                return original, 'Estremi CIE discordanti nelle Note: verificare e modificare manualmente.'
+            continue
+        righe.append(f'{label}: {value}')
+    if not righe:
+        return original, ''
+    # Separare gli estremi CIE dal testo libero senza modificarlo.
+    updated = (original + ('\n\n' if original and not original.endswith('\n') else '\n' if original else '') +
+               '\n'.join(righe))
+    if len(updated) > 4000:
+        return original, 'Spazio insufficiente nelle Note per gli estremi CIE: completare manualmente.'
+    return updated, ''
+
 def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, giornate=None, elimina=None, report=None, giorni=None, printer=None, permission=None):
     luoghi=luoghi or {}; giornate=giornate or []; giorni=giorni or {}
     if contesto and not giornate: giornate=[(int(i),n) for i,n in luoghi.items()]
@@ -25,18 +58,27 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
         page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text(titolo),content=ft.Container(width=520,height=min(540,max(280,(page.height or 650)-210)),content=ft.Column(controls+[err],scroll=ft.ScrollMode.AUTO)),actions=([ft.TextButton('Elimina',on_click=lambda e:(page.pop_dialog(),on_delete()))] if on_delete else [])+[ft.TextButton('Annulla',on_click=lambda e:page.pop_dialog()),ft.Button('Salva',on_click=ok)]))
     def anagrafica(r=None):
         nuovo=r is None
-        r=r or {'id':id_nuovo()}; fields={k:campo(label,r.get(k,'')) for k,label in [('cognome','Cognome *'),('nome','Nome *'),('partita_iva','Partita IVA'),('codice_fiscale','Codice fiscale'),('comune','Comune di residenza'),('indirizzo','Indirizzo e civico'),('note','Note')]}
+        r=r or {'id':id_nuovo()}; fields={k:campo(label,r.get(k,'')) for k,label in [('cognome','Cognome *'),('nome','Nome *'),('partita_iva','Partita IVA'),('codice_fiscale','Codice fiscale'),('comune','Comune di residenza'),('indirizzo','Indirizzo e civico')]}
+        fields['note']=campo('Note',r.get('note',''),multiline=True,min_lines=5,max_lines=10,max_length=4000)
         avviso=ft.Text(size=12,color=ft.Colors.ORANGE_900)
         def importa_cie(dati):
             from cie_parser import dati_spuntista
-            dati=dati_spuntista(dati)
+            dati_anagrafici=dati_spuntista(dati)
+            identita_discordante=False
             # Campo già compilato manualmente: non sovrascriverlo.
             skipped=[]
-            for k,v in dati.items():
+            for k,v in dati_anagrafici.items():
                 if not (fields[k].value or '').strip():fields[k].value=v
-                elif fields[k].value.strip().casefold()!=v.casefold():skipped.append(fields[k].label)
+                elif fields[k].value.strip().casefold()!=v.casefold():
+                    skipped.append(fields[k].label)
+                    if k in ('nome','cognome','codice_fiscale'):identita_discordante=True
             avviso.value='Dati proposti: verifica e completa prima di salvare.'
             if skipped:avviso.value+=' Campi già compilati non modificati: '+', '.join(skipped)+'.'
+            if identita_discordante:
+                avviso.value+=' Estremi CIE non aggiunti: verificare i dati identificativi discordanti.'
+            else:
+                fields['note'].value, nota_avviso = _note_con_cie(fields['note'].value, dati)
+                if nota_avviso:avviso.value+=' '+nota_avviso
             cf=(fields['codice_fiscale'].value or '').strip().upper()
             if cf and any(a['id']!=r['id'] and a['codice_fiscale'].strip().upper()==cf for a in carica()['anagrafiche']):
                 avviso.value+=' Attenzione: codice fiscale già presente nell’archivio locale.'
@@ -177,7 +219,8 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
 
     def scheda(a):
         archive=carica(); a=next(x for x in archive['anagrafiche'] if x['id']==a['id']); ps=sorted([p for p in archive['presenze'] if p['spondista_id']==a['id']],key=lambda p:p['data'],reverse=True)
-        controls=[ft.TextButton('← Archivio spuntisti',on_click=lambda e:refresh()),ft.Text(a['cognome']+' '+a['nome'],size=20,weight=ft.FontWeight.BOLD),ft.Text(' · '.join(filter(None,[a['partita_iva'],a['codice_fiscale'],a['comune'],a['indirizzo'],a['note']])))]
+        controls=[ft.TextButton('← Archivio spuntisti',on_click=lambda e:refresh()),ft.Text(a['cognome']+' '+a['nome'],size=20,weight=ft.FontWeight.BOLD),ft.Text(' · '.join(filter(None,[a['partita_iva'],a['codice_fiscale'],a['comune'],a['indirizzo']])))]
+        if a['note']:controls.append(ft.Text('Note:\n'+a['note'],selectable=True))
         if scrivibile:
             controls.append(ft.TextButton('Modifica anagrafica',on_click=lambda e:anagrafica(a)))
             current=next((p for p in ps if contesto and p['giornata_id']==contesto['giornata_id'] and p['data']==interpreta_data(contesto['data']).isoformat()),None)
