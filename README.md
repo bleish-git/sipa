@@ -1,6 +1,6 @@
 ## SIPA — Sistema Informativo Polizia Amministrativa 
 
-**Versione 0.72** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
+**Versione 0.73** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
 
 [Repository GitHub — bleish-git/sipa](https://github.com/bleish-git/sipa) · **Licenza MIT**
 
@@ -88,7 +88,7 @@ Eseguire i comandi dalla directory SIPA, con l'ambiente virtuale attivo e, per l
 
 ### Aggiornamenti dello schema con Alembic
 
-La revisione attualmente prevista dal programma è **`0005_presenze_ordine`**. I file delle migrazioni sono conservati in `migrations/versions/` e **devono accompagnare il codice** nelle installazioni e negli aggiornamenti.
+La revisione attualmente prevista dal programma è **`0010_attivita_provvedimenti`**. I file delle migrazioni sono conservati in `migrations/versions/` e **devono accompagnare il codice** nelle installazioni e negli aggiornamenti.
 
 ```bash
 python cli.py db-version
@@ -218,3 +218,48 @@ Modifica/eliminazione versamenti; modifica/eliminazione presenze senza versament
   RFCOMM SPP. Nessuna stampa automatica su dispositivi non selezionati.
 - Consultare android/README_STAMPA.md per compilazione, configurazione,
   collaudo, limiti e test. Nessun aggiornamento dello schema DB richiesto.
+
+## Aggiornamento 0.73 — Attività economiche
+
+SIPAdroid rimane 0.3.2. Prima di aggiornare chiudere SIPA su tutte le postazioni,
+effettuare un backup verificato del DB e conservare la chiave audit.
+Sovrascrivere i soli file applicativi (non i file di configurazione o dati).
+Da una sola postazione con credenziali autorizzate alle migrazioni:
+
+    python cli.py db-version
+    python cli.py upgrade-db --backup-dir ~/BackupSIPA
+    python cli.py db-version
+
+La revisione attesa è `0010_attivita_provvedimenti`. Aggiornare tutte le
+postazioni prima di riaprire SIPA. Il comando upgrade esegue il proprio backup
+preventivo: non saltare gli ulteriori backup di sicurezza.
+
+- I fascicoli nuovi hanno formato AAAA.NNN (001–999); il numero proposto è
+  modificabile e il vincolo univoco impedisce collisioni anche tra postazioni.
+  In caso di conflitto, ricalcolare il numero o sceglierne un altro. Il contatore
+  annuale non arretra dopo la modifica di un numero già assegnato.
+- I fascicoli preesistenti non vuoti sono conservati anche se usano un formato
+  diverso. I valori vuoti ricevono un progressivo dell’anno della migrazione.
+  Eventuali duplicati non vuoti bloccano la migrazione prima delle modifiche:
+  correggerli verificando i fascicoli reali, poi ripetere l’aggiornamento.
+- P. IVA/C.F. facoltativo e ricercabile; non univoco per consentire più sedi.
+- Il pulsante “Provvedimenti e allegati” apre lo storico dal più recente.
+  Salvare prima il fascicolo, poi la pratica, infine caricare gli allegati.
+  Il clic sul nome di un allegato permette di salvarlo sul PC e aprirlo con
+  l’applicazione appropriata. Limite 20 MiB per file; gli allegati sono nel DB.
+- Una sospensione incide sullo stato solo nell’intervallo indicato e se
+  non è marcata Non attivo. Cessazione e inizio futuro hanno precedenza.
+  Gli intervalli esistenti vengono trasferiti; le colonne precedenti e le
+  note sono conservate come dati storici. Non modificare direttamente quelle
+  colonne per gestire nuove sospensioni.
+- Conservare lo storico: le pratiche sono modificabili, non cancellabili
+  dall’interfaccia. I tipi di pratica sono un elenco predefinito.
+- PDF: numero fascicolo, denominazione e P. IVA/C.F., indirizzo, stato,
+  descrizione; la stampa segue i filtri impostati.
+
+Più sedi: per ora un’attività/fascicolo per sede operativa, con la stessa
+P. IVA/C.F. eventualmente ripetuta. In futuro separare l’anagrafica impresa
+dalle unità locali, mantenendo fascicoli e provvedimenti per sede.
+
+Test automatici su un database SQLite temporaneo:
+`python tests/test_attivita_073.py -v`.

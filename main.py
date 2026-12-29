@@ -116,7 +116,7 @@ def main(page: ft.Page):
                 ft.Text('Sistema Informativo Polizia Amministrativa', size=15, text_align=ft.TextAlign.CENTER),
                 ft.Divider(), username, password, error,
                 ft.Button('Accedi', icon=ft.Icons.LOGIN, width=350, on_click=submit),
-                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.72 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
+                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.73 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
             ], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
         page.add(ft.Container(content=card, alignment=ft.Alignment.CENTER, expand=True, bgcolor=ft.Colors.BLUE_GREY_50))
         page.update()
@@ -205,12 +205,12 @@ def main(page: ft.Page):
         page.update()
 
     def render_attivita(content):
-        from attivita import elenco, dettaglio, salva, TIPOLOGIE
+        from attivita import elenco, dettaglio, salva, prossimo_fascicolo
         can_create = has_permission(user['id'], 'attivita.create')
         can_update = has_permission(user['id'], 'attivita.update')
         search = ft.TextField(
             label='Ricerca OR (almeno 3 caratteri)',
-            hint_text='Fascicolo, nome, titolare, indirizzo, descrizione, note',
+            hint_text='Fascicolo, nome, P. IVA/C.F., titolare, indirizzo, descrizione, note',
             width=450, prefix_icon=ft.Icons.SEARCH,
         )
         status = ft.Dropdown(label='Stato', value='Tutte', width=180,
@@ -236,7 +236,7 @@ def main(page: ft.Page):
                 results.controls = []
                 for item in data:
                     label = ft.Text(item['nome'], weight=ft.FontWeight.BOLD, expand=True)
-                    subtitle = ft.Text(item['titolare'] or 'Titolare non indicato', size=12, color=ft.Colors.GREY_700)
+                    subtitle = ft.Text(' · '.join(v for v in (item['titolare'], item['partita_iva_cf'], item['indirizzo']) if v) or 'Titolare non indicato', size=12, color=ft.Colors.GREY_700)
                     color = (ft.Colors.GREEN_700 if item['stato'] == 'Attiva' else
                              ft.Colors.ORANGE_700 if item['stato'] == 'Da iniziare' else
                              ft.Colors.AMBER_800 if item['stato'] == 'Sospesa' else ft.Colors.RED_700)
@@ -383,7 +383,7 @@ def main(page: ft.Page):
                 notify('Inserimento non autorizzato.', True)
                 return
             try:
-                item = dettaglio(user['id'], item_id) if item_id is not None else {}
+                item = dettaglio(user['id'], item_id) if item_id is not None else {'numero_fascicolo': prossimo_fascicolo(user['id'])}
             except (ValueError, PermissionError) as exc:
                 notify(str(exc), True)
                 return
@@ -403,6 +403,7 @@ def main(page: ft.Page):
             fields = {key: field(key, label, multi) for key, label, multi in [
                 ('numero_fascicolo', 'Numero fascicolo', False),
                 ('nome', 'Nome attività *', False), ('titolare', 'Titolare', False),
+                ('partita_iva_cf', 'P. IVA / C.F.', False),
                 ('pec', 'PEC', False), ('indirizzo', 'Indirizzo', False),
                 ('descrizione', 'Descrizione', True),
                 ('data_inizio', 'Data inizio (GG/MM/AAAA)', False),
@@ -411,8 +412,6 @@ def main(page: ft.Page):
                 ('data_cessazione', 'Data cessazione (GG/MM/AAAA)', False),
                 ('protocollo_cessazione', 'Protocollo comunicazione cessazione', False),
                 ('riscontro_cessazione', 'Note di riscontro cessazione', True),
-                ('data_sospensione_inizio', 'Inizio sospensione (GG/MM/AAAA)', False),
-                ('data_sospensione_fine', 'Fine sospensione (GG/MM/AAAA)', False),
                 ('note_provvedimenti', 'Note provvedimenti', True),
                 ('altri_dati', 'Altri dati', True), ('note', 'Note', True),
             ]}
@@ -445,7 +444,7 @@ def main(page: ft.Page):
                 text_field.suffix = ft.IconButton(icon=ft.Icons.CALENDAR_MONTH,
                     tooltip='Seleziona la data', on_click=apri)
 
-            for key in ('data_inizio', 'data_cessazione', 'data_sospensione_inizio', 'data_sospensione_fine'):
+            for key in ('data_inizio', 'data_cessazione'):
                 data_con_calendario(key)
 
             def gruppo(titolo, keys, descrizione=None):
@@ -473,12 +472,23 @@ def main(page: ft.Page):
                     color=stato_colori.get(item['stato'], ft.Colors.GREY_700)))
             detail_controls.extend([
                 gruppo('Dati iniziali', ['numero_fascicolo', 'tipologia']),
-                gruppo('Anagrafica attività', ['nome', 'titolare', 'pec', 'indirizzo', 'descrizione']),
+                gruppo('Anagrafica attività', ['nome', 'titolare', 'partita_iva_cf', 'pec', 'indirizzo', 'descrizione']),
                 gruppo('Inizio attività', ['data_inizio', 'protocollo_inizio', 'riscontro_inizio']),
                 gruppo('Cessazione', ['data_cessazione', 'protocollo_cessazione', 'riscontro_cessazione']),
-                gruppo('Provvedimenti', ['data_sospensione_inizio', 'data_sospensione_fine', 'note_provvedimenti']),
+                gruppo('Note provvedimenti (anche preesistenti)', ['note_provvedimenti']),
                 gruppo('Altri dati', ['altri_dati', 'note']), error,
             ])
+            if item_id is not None:
+                def on_prov_close():
+                    nuovo = dettaglio(user['id'], item_id)
+                    detail_controls[0].value = 'Stato attuale: ' + nuovo['stato']
+                    detail_controls[0].color = stato_colori.get(nuovo['stato'], ft.Colors.GREY_700)
+                    refresh()
+                from attivita_provvedimenti_ui import apri_provvedimenti
+                detail_controls.insert(-2, ft.OutlinedButton('Provvedimenti e allegati',
+                    icon=ft.Icons.FOLDER_OPEN, on_click=lambda e: apri_provvedimenti(page, user, item_id, can_update, on_prov_close)))
+            else:
+                detail_controls.insert(-1, ft.Text('Salvare il fascicolo per aggiungere provvedimenti e allegati.'))
             dlg = ft.AlertDialog(modal=True,
                 title=ft.Text('Nuova attività economica' if item_id is None else 'Dettaglio attività economica'),
                 content=ft.Container(width=850, height=560,
@@ -488,10 +498,12 @@ def main(page: ft.Page):
             def save(e):
                 try:
                     values = {key: control.value for key, control in fields.items()}
-                    salva(user['id'], user['username'], values, item_id)
+                    saved_id = salva(user['id'], user['username'], values, item_id)
                     page.pop_dialog()
                     refresh()
                     notify('Attività salvata correttamente.')
+                    if item_id is None:
+                        open_detail(saved_id)
                 except (ValueError, PermissionError) as exc:
                     error.value = str(exc)
                     page.update()
@@ -499,6 +511,15 @@ def main(page: ft.Page):
                     error.value = 'Salvataggio non riuscito: ' + str(exc)
                     page.update()
             dlg.actions = [ft.TextButton('Chiudi', on_click=lambda e: page.pop_dialog())]
+            if item_id is None and editable:
+                def nuovo_numero(e):
+                    try:
+                        fields['numero_fascicolo'].value = prossimo_fascicolo(user['id'])
+                        error.value = ''
+                    except Exception as exc:
+                        error.value = str(exc)
+                    page.update()
+                dlg.actions.append(ft.TextButton('Ricalcola fascicolo', on_click=nuovo_numero))
             if editable:
                 dlg.actions.append(ft.Button('Salva', icon=ft.Icons.SAVE, on_click=save))
             page.show_dialog(dlg)

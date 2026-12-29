@@ -28,19 +28,18 @@ def stampa_pdf(records, ricerca='', filtro='Tutte', destinazione=None):
                             topMargin=16*mm, bottomMargin=14*mm)
     def cell(value):
         return Paragraph(escape(str(value or '')), small)
-    rows = [[cell(v) for v in ('Nome', 'Tipologia', 'Titolare', 'Inizio', 'Sosp. dal', 'Sosp. al', 'Cessazione', 'Stato')]]
+    rows = [[cell(v) for v in ('Fascicolo', 'Denominazione / P. IVA - C.F.', 'Indirizzo', 'Stato', 'Descrizione')]]
     for r in records:
-        nome = Paragraph(escape(str(r.get('nome') or '')), bold_cell)
+        nome = Paragraph(escape(str(r.get('nome') or '')) + '<br/>' + escape(str(r.get('partita_iva_cf') or '')), bold_cell)
         stato = str(r.get('stato') or '')
         stato_style = ParagraphStyle('stato_' + stato, parent=small,
                                      textColor=colors.HexColor(state_colors.get(stato, '#374151')),
                                      fontName='Helvetica-Bold')
-        values = [r.get(k, '') for k in ('tipologia', 'titolare', 'data_inizio',
-                    'data_sospensione_inizio', 'data_sospensione_fine', 'data_cessazione')]
-        rows.append([nome] + [cell(v) for v in values] + [Paragraph(escape(stato), stato_style)])
+        rows.append([cell(r.get('numero_fascicolo')), nome, cell(r.get('indirizzo')),
+                     Paragraph(escape(stato), stato_style), cell(r.get('descrizione'))])
     if len(rows) == 1:
-        rows.append([cell('Nessuna attività corrispondente ai filtri')] + [''] * 7)
-    table = Table(rows, colWidths=[55*mm, 31*mm, 39*mm, 22*mm, 22*mm, 22*mm, 25*mm, 24*mm], repeatRows=1, hAlign='LEFT')
+        rows.append([cell('Nessuna attività corrispondente ai filtri')] + [''] * 4)
+    table = Table(rows, colWidths=[28*mm, 66*mm, 60*mm, 26*mm, 85*mm], repeatRows=1, splitInRow=1, hAlign='LEFT')
     table.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,0), colors.HexColor('#E9EFF5')),
                                ('VALIGN',(0,0),(-1,-1),'TOP'),('GRID',(0,0),(-1,-1),0.3,colors.HexColor('#CFD8E3')),
                                ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#F7F9FB')]),

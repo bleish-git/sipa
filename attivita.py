@@ -1,8 +1,10 @@
 """Gestione attività economiche; stato calcolato, mai memorizzato."""
 from datetime import date, datetime
-from sqlalchemy import select, or_, func, delete
+import re
+from sqlalchemy import select, or_, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from database import engine, AttivitaEconomica, AttivitaTipologia, log
+from database import engine, AttivitaEconomica, AttivitaTipologia, AttivitaProgressivo, AttivitaProvvedimento, AttivitaAllegato, log
 from security import has_permission
 
 TIPOLOGIE = ('Non specificata', 'Commercio', 'Somministrazione', 'Artigianato', 'Servizi', 'Altro')
@@ -71,28 +73,65 @@ def elimina_tipologia(user_id, username, nome):
         session.commit()
 
 
-def stato(item, oggi=None):
+def _sospensioni(session, oggi):
+    return set(session.scalars(select(AttivitaProvvedimento.attivita_id).where(
+        AttivitaProvvedimento.tipologia == 'Sospensione',
+        AttivitaProvvedimento.stato != 'Non attivo',
+        AttivitaProvvedimento.data_sospensione_inizio <= oggi,
+        or_(AttivitaProvvedimento.data_sospensione_fine == None,
+            AttivitaProvvedimento.data_sospensione_fine >= oggi))).all())
+
+
+def stato(item, oggi=None, sospese=None):
     oggi = oggi or date.today()
     if item.data_cessazione is not None and item.data_cessazione <= oggi:
         return 'Cessata'
     if item.data_inizio is not None and item.data_inizio > oggi:
         return 'Da iniziare'
-    if (item.data_sospensione_inizio is not None and
-            item.data_sospensione_inizio <= oggi and
-            (item.data_sospensione_fine is None or oggi <= item.data_sospensione_fine)):
-        return 'Sospesa'
-    return 'Attiva'
+    if sospese is None:
+        with Session(engine) as session:
+            sospese = _sospensioni(session, oggi)
+    return 'Sospesa' if item.id in sospese else 'Attiva'
+
+
+def prossimo_fascicolo(user_id, anno=None):
+    if not has_permission(user_id, 'attivita.create'):
+        raise PermissionError('Inserimento non autorizzato.')
+    anno = anno or date.today().year
+    with Session(engine) as session:
+        counter = session.get(AttivitaProgressivo, anno)
+        n = counter.ultimo if counter else 0
+        for num in session.scalars(select(AttivitaEconomica.numero_fascicolo).where(
+                AttivitaEconomica.numero_fascicolo.startswith(f'{anno:04d}.'))):
+            if re.fullmatch(r'[0-9]{4}\.[0-9]{3}', num):
+                n = max(n, int(num[-3:]))
+        if n >= 999:
+            raise ValueError(f'Progressivo esaurito per {anno}.')
+        return f'{anno:04d}.{n+1:03d}'
+
+
+def _aggiorna_progressivo(session, numero):
+    if not re.fullmatch(r'[0-9]{4}\.[0-9]{3}', numero):
+        return
+    anno, ultimo = map(int, numero.split('.'))
+    if session.bind.dialect.name == 'postgresql':
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    stmt = insert(AttivitaProgressivo).values(anno=anno, ultimo=ultimo)
+    session.execute(stmt.on_conflict_do_update(index_elements=['anno'],
+        set_={'ultimo': ultimo}, where=AttivitaProgressivo.ultimo < ultimo))
 
 
 def _display_date(value):
     return value.strftime('%d/%m/%Y') if value else ''
 
 
-def _record(item):
+def _record(item, sospese=None, oggi=None):
     return dict(id=item.id, nome=(item.nome or '').upper(), titolare=item.titolare,
                 tipologia=item.tipologia or 'Non specificata', pec=item.pec,
                 descrizione=item.descrizione, note=item.note,
-                numero_fascicolo=item.numero_fascicolo, indirizzo=item.indirizzo,
+                numero_fascicolo=item.numero_fascicolo, indirizzo=item.indirizzo, partita_iva_cf=item.partita_iva_cf,
                 protocollo_inizio=item.protocollo_inizio, riscontro_inizio=item.riscontro_inizio,
                 protocollo_cessazione=item.protocollo_cessazione, riscontro_cessazione=item.riscontro_cessazione,
                 note_provvedimenti=item.note_provvedimenti, altri_dati=item.altri_dati,
@@ -100,7 +139,7 @@ def _record(item):
                 data_cessazione=_display_date(item.data_cessazione),
                 data_sospensione_inizio=_display_date(item.data_sospensione_inizio),
                 data_sospensione_fine=_display_date(item.data_sospensione_fine),
-                stato=stato(item))
+                stato=stato(item, oggi, sospese))
 
 
 def elenco(user_id, ricerca='', filtro='Tutte'):
@@ -120,11 +159,13 @@ def elenco(user_id, ricerca='', filtro='Tutte'):
                 token = token.lower()
                 for column in (AttivitaEconomica.nome, AttivitaEconomica.titolare,
                                AttivitaEconomica.descrizione, AttivitaEconomica.note,
-                               AttivitaEconomica.numero_fascicolo, AttivitaEconomica.indirizzo):
+                               AttivitaEconomica.numero_fascicolo, AttivitaEconomica.indirizzo, AttivitaEconomica.partita_iva_cf):
                     conditions.append(func.lower(column).contains(token, autoescape=True))
             query = query.where(or_(*conditions))
         items = session.scalars(query.order_by(AttivitaEconomica.nome, AttivitaEconomica.id)).all()
-        return [_record(item) for item in items if filtro == 'Tutte' or stato(item) == filtro]
+        oggi = date.today()
+        sospese = _sospensioni(session, oggi)
+        return [_record(item, sospese, oggi) for item in items if filtro == 'Tutte' or stato(item, oggi, sospese) == filtro]
 
 
 def dettaglio(user_id, item_id):
@@ -134,7 +175,8 @@ def dettaglio(user_id, item_id):
         item = session.get(AttivitaEconomica, item_id)
         if item is None:
             raise ValueError('Attività non trovata.')
-        return _record(item)
+        oggi = date.today()
+        return _record(item, _sospensioni(session, oggi), oggi)
 
 
 def _parse_date(values, key):
@@ -158,14 +200,8 @@ def salva(user_id, username, values, item_id=None):
         raise ValueError('Il nome supera 200 caratteri.')
     start = _parse_date(values, 'data_inizio')
     end = _parse_date(values, 'data_cessazione')
-    pause_start = _parse_date(values, 'data_sospensione_inizio')
-    pause_end = _parse_date(values, 'data_sospensione_fine')
     if start and end and end < start:
         raise ValueError('La data di cessazione non può precedere quella di inizio.')
-    if pause_end and not pause_start:
-        raise ValueError('Indicare la data di inizio sospensione quando si specifica la fine.')
-    if pause_start and pause_end and pause_end < pause_start:
-        raise ValueError('La fine sospensione non può precedere l’inizio sospensione.')
     tipo = (values.get('tipologia') or 'Non specificata').strip()
     with Session(engine) as check_session:
         if check_session.get(AttivitaTipologia, tipo) is None:
@@ -176,11 +212,11 @@ def salva(user_id, username, values, item_id=None):
               'descrizione': (values.get('descrizione') or '').strip(),
               'note': (values.get('note') or '').strip(),
               'data_inizio': start, 'data_cessazione': end,
-              'data_sospensione_inizio': pause_start, 'data_sospensione_fine': pause_end,
+              'partita_iva_cf': (values.get('partita_iva_cf') or '').strip().upper(),
               **{key: (values.get(key) or '').strip() for key in (
                   'numero_fascicolo', 'indirizzo', 'protocollo_inizio', 'riscontro_inizio',
                   'protocollo_cessazione', 'riscontro_cessazione', 'note_provvedimenti', 'altri_dati')}}
-    limits = {'numero_fascicolo': 60, 'indirizzo': 300, 'protocollo_inizio': 120,
+    limits = {'partita_iva_cf': 32, 'numero_fascicolo': 60, 'indirizzo': 300, 'protocollo_inizio': 120,
               'protocollo_cessazione': 120}
     for key, limit in limits.items():
         if len(fields[key]) > limit:
@@ -188,18 +224,34 @@ def salva(user_id, username, values, item_id=None):
     if len(fields['titolare']) > 200 or len(fields['pec']) > 254:
         raise ValueError('Titolare o PEC troppo lunghi.')
     with Session(engine) as session:
-        if item_id is None:
-            item = AttivitaEconomica(**fields)
-            session.add(item)
-            session.flush()
-            action = 'attivita.create'
-        else:
-            item = session.get(AttivitaEconomica, item_id)
+        item = session.get(AttivitaEconomica, item_id) if item_id is not None else None
+        if item_id is not None and item is None:
+            raise ValueError('Attività non trovata.')
+        numero = fields['numero_fascicolo']
+        if not numero:
+            raise ValueError('Numero fascicolo obbligatorio.')
+        if item is None or numero != item.numero_fascicolo:
+            if not re.fullmatch(r'[0-9]{4}\.[0-9]{3}', numero) or numero.endswith('.000'):
+                raise ValueError('Numero fascicolo non valido: usare AAAA.NNN (001–999).')
+        try:
             if item is None:
-                raise ValueError('Attività non trovata.')
-            for key, value in fields.items():
-                setattr(item, key, value)
-            action = 'attivita.update'
-        log(session, username, action, str(item.id), f'Attività: {nome}'[:300])
-        session.commit()
-        return item.id
+                item = AttivitaEconomica(**fields)
+                session.add(item)
+                action = 'attivita.create'
+            else:
+                for key, value in fields.items():
+                    setattr(item, key, value)
+                action = 'attivita.update'
+            session.flush()
+            _aggiorna_progressivo(session, numero)
+            log(session, username, action, str(item.id), f'Attività: {nome}'[:300])
+            pk = item.id
+            session.commit()
+            return pk
+        except IntegrityError as exc:
+            session.rollback()
+            # Il vincolo SQL resta decisivo anche per due inserimenti simultanei.
+            if session.scalar(select(AttivitaEconomica.id).where(
+                    AttivitaEconomica.numero_fascicolo == numero)) is not None:
+                raise ValueError('Numero fascicolo già utilizzato. Aggiornare il progressivo o sceglierne un altro.') from exc
+            raise

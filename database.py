@@ -38,7 +38,8 @@ class AttivitaEconomica(Base):
     data_sospensione_inizio: Mapped[date | None] = mapped_column(Date, nullable=True)
     data_sospensione_fine: Mapped[date | None] = mapped_column(Date, nullable=True)
     tipologia: Mapped[str] = mapped_column(String(80), nullable=False, default='Non specificata')
-    numero_fascicolo: Mapped[str] = mapped_column(String(60), nullable=False, default='')
+    numero_fascicolo: Mapped[str] = mapped_column(String(60), nullable=False, unique=True)
+    partita_iva_cf: Mapped[str] = mapped_column(String(32), nullable=False, default='', index=True)
     indirizzo: Mapped[str] = mapped_column(String(300), nullable=False, default='')
     protocollo_inizio: Mapped[str] = mapped_column(String(120), nullable=False, default='')
     riscontro_inizio: Mapped[str] = mapped_column(Text, nullable=False, default='')
@@ -46,6 +47,33 @@ class AttivitaEconomica(Base):
     riscontro_cessazione: Mapped[str] = mapped_column(Text, nullable=False, default='')
     note_provvedimenti: Mapped[str] = mapped_column(Text, nullable=False, default='')
     altri_dati: Mapped[str] = mapped_column(Text, nullable=False, default='')
+
+class AttivitaProgressivo(Base):
+    __tablename__ = 'attivita_progressivi'
+    anno: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ultimo: Mapped[int] = mapped_column(Integer, nullable=False)
+
+class AttivitaProvvedimento(Base):
+    __tablename__ = 'attivita_provvedimenti'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    attivita_id: Mapped[int] = mapped_column(ForeignKey('attivita_economiche.id'), index=True)
+    data: Mapped[date] = mapped_column(Date)
+    tipologia: Mapped[str] = mapped_column(String(80))
+    numero: Mapped[str] = mapped_column(String(120), default='')
+    protocollo: Mapped[str] = mapped_column(String(120), default='')
+    descrizione: Mapped[str] = mapped_column(Text, default='')
+    stato: Mapped[str] = mapped_column(String(20), default='Non applicabile')
+    note: Mapped[str] = mapped_column(Text, default='')
+    data_sospensione_inizio: Mapped[date | None] = mapped_column(Date)
+    data_sospensione_fine: Mapped[date | None] = mapped_column(Date)
+
+class AttivitaAllegato(Base):
+    __tablename__ = 'attivita_allegati'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provvedimento_id: Mapped[int] = mapped_column(ForeignKey('attivita_provvedimenti.id'), index=True)
+    nome: Mapped[str] = mapped_column(String(255))
+    contenuto: Mapped[bytes] = mapped_column(LargeBinary)
+    dimensione: Mapped[int] = mapped_column(Integer)
 
 class AttivitaTipologia(Base):
     __tablename__ = 'attivita_tipologie'
