@@ -1,11 +1,13 @@
 """Gestione attività economiche; stato calcolato, mai memorizzato."""
 from datetime import date, datetime
 import re
+from unicodedata import normalize
 from sqlalchemy import select, or_, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from database import engine, AttivitaEconomica, AttivitaTipologia, AttivitaProgressivo, AttivitaProvvedimento, AttivitaAllegato, log
+from database import engine, AttivitaEconomica, AttivitaTipologia, AttivitaProgressivo, AttivitaProvvedimento, AttivitaTipoProvvedimento, AttivitaAllegato, log
 from security import has_permission
+from controlli_fiscali import normalizza_fiscale, verifica_fiscale, similarita
 
 TIPOLOGIE = ('Non specificata', 'Commercio', 'Somministrazione', 'Artigianato', 'Servizi', 'Altro')
 STATI = ('Tutte', 'Attiva', 'Da iniziare', 'Sospesa', 'Cessata')
@@ -74,8 +76,9 @@ def elimina_tipologia(user_id, username, nome):
 
 
 def _sospensioni(session, oggi):
-    return set(session.scalars(select(AttivitaProvvedimento.attivita_id).where(
-        AttivitaProvvedimento.tipologia == 'Sospensione',
+    return set(session.scalars(select(AttivitaProvvedimento.attivita_id).join(AttivitaTipoProvvedimento,
+        AttivitaProvvedimento.tipologia == AttivitaTipoProvvedimento.nome).where(
+        AttivitaTipoProvvedimento.sospensione.is_(True),
         AttivitaProvvedimento.stato != 'Non attivo',
         AttivitaProvvedimento.data_sospensione_inizio <= oggi,
         or_(AttivitaProvvedimento.data_sospensione_fine == None,
@@ -131,7 +134,7 @@ def _record(item, sospese=None, oggi=None):
     return dict(id=item.id, nome=(item.nome or '').upper(), titolare=item.titolare,
                 tipologia=item.tipologia or 'Non specificata', pec=item.pec,
                 descrizione=item.descrizione, note=item.note,
-                numero_fascicolo=item.numero_fascicolo, indirizzo=item.indirizzo, partita_iva_cf=item.partita_iva_cf,
+                numero_fascicolo=item.numero_fascicolo, indirizzo=item.indirizzo, partita_iva_cf=(item.partita_iva_cf or '').upper(),
                 protocollo_inizio=item.protocollo_inizio, riscontro_inizio=item.riscontro_inizio,
                 protocollo_cessazione=item.protocollo_cessazione, riscontro_cessazione=item.riscontro_cessazione,
                 note_provvedimenti=item.note_provvedimenti, altri_dati=item.altri_dati,
@@ -152,17 +155,16 @@ def elenco(user_id, ricerca='', filtro='Tutte'):
         raise ValueError('Filtro non valido.')
     with Session(engine) as session:
         query = select(AttivitaEconomica)
-        # OR tra parole e fra i campi: anche porzioni di parole, case insensitive.
-        if ricerca:
-            conditions = []
-            for token in ricerca.split():
-                token = token.lower()
-                for column in (AttivitaEconomica.nome, AttivitaEconomica.titolare,
-                               AttivitaEconomica.descrizione, AttivitaEconomica.note,
-                               AttivitaEconomica.numero_fascicolo, AttivitaEconomica.indirizzo, AttivitaEconomica.partita_iva_cf):
-                    conditions.append(func.lower(column).contains(token, autoescape=True))
-            query = query.where(or_(*conditions))
+        # Unicode casefold: comportamento identico anche su SQLite, il cui LOWER
+        # integrato è limitato ai caratteri ASCII. Mantiene OR e ricerca letterale.
         items = session.scalars(query.order_by(AttivitaEconomica.nome, AttivitaEconomica.id)).all()
+        if ricerca:
+            def fold(value):
+                return normalize('NFC', value or '').casefold()
+            tokens = [fold(t) for t in ricerca.split()]
+            keys = ('nome','titolare','descrizione','note','numero_fascicolo','indirizzo','partita_iva_cf')
+            items = [item for item in items if any(
+                token in fold(getattr(item,k)) for token in tokens for k in keys)]
         oggi = date.today()
         sospese = _sospensioni(session, oggi)
         return [_record(item, sospese, oggi) for item in items if filtro == 'Tutte' or stato(item, oggi, sospese) == filtro]
@@ -189,6 +191,41 @@ def _parse_date(values, key):
         raise ValueError(f'Data non valida per {key}: utilizzare GG/MM/AAAA.') from exc
 
 
+def _controlla_fiscale(value, precedente=None):
+    codice=normalizza_fiscale(value)
+    categoria,errore=verifica_fiscale(codice)
+    if errore and (precedente is None or codice!=normalizza_fiscale(precedente)):
+        raise ValueError(errore)
+    return codice,categoria,errore
+
+
+def controlli_salvataggio(user_id, values, item_id=None):
+    permission='attivita.update' if item_id is not None else 'attivita.create'
+    if not has_permission(user_id, permission) or not has_permission(user_id,'attivita.read'):
+        raise PermissionError('Operazione non autorizzata.')
+    with Session(engine) as session:
+        corrente=session.get(AttivitaEconomica,item_id) if item_id is not None else None
+        if item_id is not None and corrente is None: raise ValueError('Attività non trovata.')
+        codice,categoria,errore=_controlla_fiscale(values.get('partita_iva_cf'),corrente.partita_iva_cf if corrente else None)
+        matches=[]
+        rows=session.execute(select(AttivitaEconomica.id,AttivitaEconomica.numero_fascicolo,
+            AttivitaEconomica.nome,AttivitaEconomica.titolare,AttivitaEconomica.partita_iva_cf)).all()
+        for row in rows:
+            if row.id==item_id: continue
+            fiscale=bool(codice and codice==normalizza_fiscale(row.partita_iva_cf))
+            n=similarita(values.get('nome'),row.nome,azienda=True)
+            t=similarita(values.get('titolare'),row.titolare)
+            motivi=[]
+            if fiscale: motivi.append('P. IVA / C.F. coincidente')
+            if n>=.82: motivi.append('Nome attività simile')
+            if t>=.84: motivi.append('Titolare simile')
+            if motivi:
+                matches.append(dict(id=row.id,fascicolo=row.numero_fascicolo,nome=(row.nome or '').upper(),
+                    titolare=row.titolare,motivi=motivi, fiscale=fiscale,punteggio=max(n,t)))
+        matches.sort(key=lambda r:(not r['fiscale'],-r['punteggio'],r['fascicolo']))
+        return dict(categoria=categoria,avviso_storico=errore,matches=matches)
+
+
 def salva(user_id, username, values, item_id=None):
     permission = 'attivita.update' if item_id is not None else 'attivita.create'
     if not has_permission(user_id, permission):
@@ -212,10 +249,10 @@ def salva(user_id, username, values, item_id=None):
               'descrizione': (values.get('descrizione') or '').strip(),
               'note': (values.get('note') or '').strip(),
               'data_inizio': start, 'data_cessazione': end,
-              'partita_iva_cf': (values.get('partita_iva_cf') or '').strip().upper(),
+              'partita_iva_cf': normalizza_fiscale(values.get('partita_iva_cf')),
               **{key: (values.get(key) or '').strip() for key in (
                   'numero_fascicolo', 'indirizzo', 'protocollo_inizio', 'riscontro_inizio',
-                  'protocollo_cessazione', 'riscontro_cessazione', 'note_provvedimenti', 'altri_dati')}}
+                  'protocollo_cessazione', 'riscontro_cessazione', 'altri_dati')}}
     limits = {'partita_iva_cf': 32, 'numero_fascicolo': 60, 'indirizzo': 300, 'protocollo_inizio': 120,
               'protocollo_cessazione': 120}
     for key, limit in limits.items():
@@ -227,6 +264,7 @@ def salva(user_id, username, values, item_id=None):
         item = session.get(AttivitaEconomica, item_id) if item_id is not None else None
         if item_id is not None and item is None:
             raise ValueError('Attività non trovata.')
+        _controlla_fiscale(fields['partita_iva_cf'], item.partita_iva_cf if item is not None else None)
         numero = fields['numero_fascicolo']
         if not numero:
             raise ValueError('Numero fascicolo obbligatorio.')

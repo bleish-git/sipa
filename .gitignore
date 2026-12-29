@@ -10,4 +10,5 @@ sipa_database.json
 BackupSIPA/
 sipa.db
 .zip
+env/
 

@@ -1,6 +1,6 @@
 ## SIPA — Sistema Informativo Polizia Amministrativa 
 
-**Versione 0.73** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
+**Versione 0.75** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
 
 [Repository GitHub — bleish-git/sipa](https://github.com/bleish-git/sipa) · **Licenza MIT**
 
@@ -88,7 +88,7 @@ Eseguire i comandi dalla directory SIPA, con l'ambiente virtuale attivo e, per l
 
 ### Aggiornamenti dello schema con Alembic
 
-La revisione attualmente prevista dal programma è **`0010_attivita_provvedimenti`**. I file delle migrazioni sono conservati in `migrations/versions/` e **devono accompagnare il codice** nelle installazioni e negli aggiornamenti.
+La revisione attualmente prevista dal programma è **`0011_tipo_provvedimento`**. I file delle migrazioni sono conservati in `migrations/versions/` e **devono accompagnare il codice** nelle installazioni e negli aggiornamenti.
 
 ```bash
 python cli.py db-version
@@ -263,3 +263,76 @@ dalle unità locali, mantenendo fascicoli e provvedimenti per sede.
 
 Test automatici su un database SQLite temporaneo:
 `python tests/test_attivita_073.py -v`.
+
+## Aggiornamento 0.74 — scheda attività e tipologie dei provvedimenti
+
+SIPAdroid rimane 0.3.2. L'aggiornamento incrementale è destinato a SIPA 0.73.
+Chiudere le postazioni, effettuare un backup verificato incluso l'audit e
+applicare la migrazione da una sola postazione con credenziali autorizzate.
+
+    python cli.py db-version
+    python cli.py upgrade-db --backup-dir ~/BackupSIPA
+    python cli.py db-version
+
+La revisione attesa è `0011_tipo_provvedimento`. Il catalogo è inizializzato
+con tutte le tipologie 0.73, conservando provvedimenti, allegati e note.
+La gestione del catalogo richiede il permesso di modifica attività.
+La rinomina si propaga ai provvedimenti; non si può eliminare una tipologia
+in uso o alterarne la natura sospensiva mentre è utilizzata. La natura
+sospensiva è configurabile indipendentemente dal nome.
+
+La ricerca testuale usa Unicode casefold (OR tra parole e campi, minimo 3
+caratteri) in modo uniforme su SQLite e PostgreSQL. Il filtro rimane
+applicativo: per registri molto grandi valutare un indice di ricerca dedicato.
+
+Il pulsante Stampa scheda nell'elenco e nel dettaglio esporta gli stessi
+dati registrati: scheda A4 verticale, storico completo e nomi degli allegati
+(non incorpora i file). Salvare le modifiche prima di stampare.
+Gli errori e i comandi sono in testa alla maschera; Ricalcola fascicolo
+compare solo nell'inserimento. Il riepilogo Provvedimenti è di sola lettura
+e si aggiorna alla chiusura dello storico. Le vecchie note manuali vengono
+mostrate separatamente come archivio di sola lettura, senza sovrascriverle.
+
+Test SQLite: `python -m unittest discover -s tests -p 'test_attivita_*.py' -v`.
+
+## Aggiornamento 0.75 — controlli fiscali, similitudini e fascicolo PDF
+
+Nessuna nuova migrazione: la revisione rimane `0011_tipo_provvedimento`.
+L'aggiornamento incrementale è destinato alla 0.74. Chiudere SIPA, copiare
+i file e aggiornare le dipendenze nell'ambiente virtuale:
+
+    python -m pip install -r requirements.txt
+    python cli.py db-version
+    python main.py
+
+Il campo Provvedimenti è più largo e usa caratteri ridotti ed elenco puntato.
+Denominazione e P. IVA/C.F. sono normalizzati in maiuscolo durante la
+digitazione e al salvataggio. Gli identificativi fiscali italiani di 11 cifre
+sono verificati con il checksum numerico comune a P. IVA e C.F. numerico
+(comprese le persone giuridiche); non sono distinguibili dal solo formato.
+I C.F. personali a 16 caratteri sono verificati per struttura, data
+codificata, omocodia e carattere di controllo. Il controllo è formale,
+offline: non verifica l'attribuzione reale o l'attività di una partita IVA.
+Campo facoltativo; nuovi identificativi non validi o modifiche non valide
+sono rifiutati. Un identificativo storico non valido, se non modificato,
+può essere conservato con esplicito avviso nell'interfaccia.
+
+Prima del salvataggio, se ci sono corrispondenze, il programma mostra
+fascicolo, denominazione, titolare e motivazione; esclude il fascicolo in
+modifica. Identificativo coincidente e nome/titolare simili non bloccano
+il salvataggio: l'operatore sceglie se correggere o confermare. La ricerca di
+similitudine è euristica (normalizzazione Unicode, punteggi soglia 0,82
+per l'attività e 0,84 per il titolare; non rappresenta una certezza).
+
+I report desktop non hanno più il prefisso SIPA nel titolo. La scheda A4
+dispone i campi brevi in colonne, omette le sezioni vuote e concatena in
+coda gli allegati in ordine di provvedimento, con segnalibri.
+PDF, immagini comuni e testi TXT/CSV/LOG sono gestiti direttamente.
+Per Word/Excel/PowerPoint/ODF/RTF serve LibreOffice installato sul PC.
+Formati non convertibili (es. P7M), PDF protetti o file corrotti causano un
+avviso: non viene creato un fascicolo incompleto e il PDF eventualmente
+preesistente non viene sovrascritto. Per tali file fornire una copia PDF.
+Gli allegati originali restano immutati nel DB; il fascicolo risultante
+non conserva il valore di eventuali firme digitali dei singoli file.
+
+Test: `python -m unittest discover -s tests -p 'test_attivita_*.py' -v`.

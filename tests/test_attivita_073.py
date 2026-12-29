@@ -36,7 +36,7 @@ with database.engine.begin() as c:
         {'n':'LEGACY','f':f'{today.year}.005','s':today})
     c.execute(text("INSERT INTO attivita_economiche (nome,numero_fascicolo) VALUES ('SENZA NUMERO','')"))
 command.upgrade(config(),'head')
-assert HEAD=='0010_attivita_provvedimenti'
+assert HEAD=='0011_tipo_provvedimento'
 database.init_database()
 with Session(database.engine) as s:
     user=database.User(username='test',role='admin',active=True,salt=b'x',password_hash=b'x')
@@ -48,9 +48,9 @@ assert old['stato']=='Sospesa'
 assert len(p.elenco(uid,old['id']))==1
 num=a.prossimo_fascicolo(uid)
 assert num==f'{today.year}.007',num
-v={'nome':'Nuovo negozio','numero_fascicolo':num,'partita_iva_cf':'01234567890','indirizzo':'Via Roma','descrizione':'Vendita & servizi'}
+v={'nome':'Nuovo negozio','numero_fascicolo':num,'partita_iva_cf':'01234567897','indirizzo':'Via Roma','descrizione':'Vendita & servizi'}
 aid=a.salva(uid,'test',v)
-assert a.elenco(uid,'01234567890')[0]['id']==aid
+assert a.elenco(uid,'01234567897')[0]['id']==aid
 try: a.salva(uid,'test',v)
 except ValueError: pass
 else: raise AssertionError('duplicate accepted')

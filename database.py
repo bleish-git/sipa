@@ -53,12 +53,18 @@ class AttivitaProgressivo(Base):
     anno: Mapped[int] = mapped_column(Integer, primary_key=True)
     ultimo: Mapped[int] = mapped_column(Integer, nullable=False)
 
+class AttivitaTipoProvvedimento(Base):
+    __tablename__ = 'attivita_tipi_provvedimento'
+    nome: Mapped[str] = mapped_column(String(80), primary_key=True)
+    chiave: Mapped[str] = mapped_column(String(240), unique=True, nullable=False)
+    sospensione: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
 class AttivitaProvvedimento(Base):
     __tablename__ = 'attivita_provvedimenti'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     attivita_id: Mapped[int] = mapped_column(ForeignKey('attivita_economiche.id'), index=True)
     data: Mapped[date] = mapped_column(Date)
-    tipologia: Mapped[str] = mapped_column(String(80))
+    tipologia: Mapped[str] = mapped_column(String(80), ForeignKey('attivita_tipi_provvedimento.nome', name='fk_provvedimenti_tipo', onupdate='CASCADE'), index=True)
     numero: Mapped[str] = mapped_column(String(120), default='')
     protocollo: Mapped[str] = mapped_column(String(120), default='')
     descrizione: Mapped[str] = mapped_column(Text, default='')

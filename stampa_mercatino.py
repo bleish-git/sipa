@@ -37,7 +37,7 @@ def stampa_elenco(records,ricerca='',luoghi=None,stato='Tutti'):
     table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#E9EFF5')),
         ('GRID',(0,0),(-1,-1),.25,colors.grey),('VALIGN',(0,0),(-1,-1),'TOP'),
         ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#F8FAFC')])]))
-    s=getSampleStyleSheet();story=[Paragraph('SIPA — Elenco ditte Mercatino',s['Title']),
+    s=getSampleStyleSheet();story=[Paragraph('Elenco ditte Mercatino',s['Title']),
         _p('Stampato il '+datetime.now().strftime('%d/%m/%Y %H:%M')),
         _p(f'Ricerca: {ricerca or "nessuna"} — Stato: {stato} — Risultati: {len(records)}'),Spacer(1,5*mm),table]
     _doc(path).build(story,onFirstPage=_footer,onLaterPages=_footer)
@@ -48,7 +48,7 @@ def stampa_accertamento(rows,giorno):
     """Accertamenti assenze PER DATA e LUOGO; solo rilevazioni confermate."""
     path=_target('mercatino_accertamento_'+giorno.strftime('%Y%m%d'))
     s=getSampleStyleSheet()
-    story=[Paragraph('SIPA — Prospetto di accertamento delle assenze',s['Title']),
+    story=[Paragraph('Prospetto di accertamento delle assenze',s['Title']),
            _p('Data di rilevazione: '+giorno.strftime('%d/%m/%Y'),True),
            _p('Data di stampa: '+datetime.now().strftime('%d/%m/%Y %H:%M')),Spacer(1,6*mm)]
     for r in rows:
@@ -69,7 +69,7 @@ def stampa_accertamento(rows,giorno):
 def stampa_assenze_ditta(nome,anno,rows):
     path=_target('mercatino_assenze_ditta')
     s=getSampleStyleSheet()
-    story=[Paragraph('SIPA — Prospetto assenze della ditta',s['Title']),Spacer(1,6*mm),
+    story=[Paragraph('Prospetto assenze della ditta',s['Title']),Spacer(1,6*mm),
         _p('Denominazione: '+nome,True,11),_p('Anno di riferimento: '+str(anno),True,11),
         Spacer(1,5*mm),_p('Dalle rilevazioni confermate risultano le seguenti assenze:'),Spacer(1,3*mm)]
     for i,r in enumerate(rows,1):story.append(_p(f"{i}. {r['giorno']:%d/%m/%Y} — {r['luogo']} — posto {r['posto']}"))
@@ -110,7 +110,7 @@ def stampa_assenze_generale(ditte,anno,rows):
         ('BOTTOMPADDING',(0,0),(-1,-1),1),('ALIGN',(1,0),(-1,-1),'CENTER'),
         ('FONTNAME',(0,2),(0,-1),'Helvetica-Bold')]+merged))
     s=getSampleStyleSheet()
-    story=[Paragraph('SIPA — Prospetto annuale assenze '+str(anno),s['Title']),
+    story=[Paragraph('Prospetto annuale assenze '+str(anno),s['Title']),
            _p('Stampato il '+datetime.now().strftime('%d/%m/%Y %H:%M')),
            Spacer(1,4*mm),table]
     _doc(path,page=page).build(story,onFirstPage=_footer,onLaterPages=_footer);return path

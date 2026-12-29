@@ -116,7 +116,7 @@ def main(page: ft.Page):
                 ft.Text('Sistema Informativo Polizia Amministrativa', size=15, text_align=ft.TextAlign.CENTER),
                 ft.Divider(), username, password, error,
                 ft.Button('Accedi', icon=ft.Icons.LOGIN, width=350, on_click=submit),
-                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.73 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
+                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.75 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
             ], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
         page.add(ft.Container(content=card, alignment=ft.Alignment.CENTER, expand=True, bgcolor=ft.Colors.BLUE_GREY_50))
         page.update()
@@ -219,6 +219,25 @@ def main(page: ft.Page):
         counter = ft.Text(size=12, color=ft.Colors.GREY_700)
         displayed_records = []
 
+        def stampa_scheda_attivita(pk, feedback=None):
+            try:
+                from stampa_attivita import stampa_scheda
+                path = stampa_scheda(user['id'], pk)
+                if feedback is not None:
+                    feedback.value = f'PDF creato: {path}'
+                    feedback.color = ft.Colors.GREEN_700
+                    page.update()
+                else:
+                    notify(f'PDF creato: {path}')
+            except Exception as exc:
+                messaggio = 'Errore stampa scheda: ' + str(exc)
+                if feedback is not None:
+                    feedback.value = messaggio
+                    feedback.color = ft.Colors.RED_700
+                    page.update()
+                else:
+                    notify(messaggio, True)
+
         def refresh(e=None, initial=False):
             nonlocal displayed_records
             term = (search.value or '').strip()
@@ -242,14 +261,14 @@ def main(page: ft.Page):
                              ft.Colors.AMBER_800 if item['stato'] == 'Sospesa' else ft.Colors.RED_700)
                     results.controls.append(ft.Container(
                         bgcolor=ft.Colors.BLUE_GREY_50, border_radius=8, padding=12,
-                        on_click=lambda e, pk=item['id']: open_detail(pk),
-                        ink=True,
                         content=ft.Row([
-                            ft.Column([label, subtitle], expand=True, spacing=3),
+                            ft.Container(content=ft.Column([label, subtitle], spacing=3),
+                                expand=True, ink=True, on_click=lambda e, pk=item['id']: open_detail(pk)),
                             ft.Text('Fasc. ' + (item['numero_fascicolo'] or '—'),
                                     width=150, size=12, weight=ft.FontWeight.W_500),
                             ft.Text(item['stato'], color=color, width=100),
-                            ft.Icon(ft.Icons.CHEVRON_RIGHT),
+                            ft.IconButton(ft.Icons.PRINT,tooltip='Stampa scheda attività',on_click=lambda e, pk=item['id']: stampa_scheda_attivita(pk)),
+                            ft.IconButton(ft.Icons.CHEVRON_RIGHT,tooltip='Dettaglio attività',on_click=lambda e, pk=item['id']: open_detail(pk)),
                         ])))
                 if not data:
                     results.controls.append(ft.Text('Nessuna attività corrispondente ai criteri selezionati.'))
@@ -388,13 +407,14 @@ def main(page: ft.Page):
                 notify(str(exc), True)
                 return
             from attivita import elenco_tipologie
+            import attivita_provvedimenti as prov
             from datetime import datetime
             editable = can_update if item_id is not None else can_create
 
             def field(key, label, multiline=False):
                 return ft.TextField(
                     label=label,
-                    value=((item.get(key, '') or '').upper() if key == 'nome' else (item.get(key, '') or '')),
+                    value=((item.get(key, '') or '').upper() if key in ('nome','partita_iva_cf') else (item.get(key, '') or '')),
                     read_only=not editable, multiline=multiline,
                     min_lines=2 if multiline else 1, max_lines=4 if multiline else 1,
                     expand=not multiline,
@@ -412,10 +432,27 @@ def main(page: ft.Page):
                 ('data_cessazione', 'Data cessazione (GG/MM/AAAA)', False),
                 ('protocollo_cessazione', 'Protocollo comunicazione cessazione', False),
                 ('riscontro_cessazione', 'Note di riscontro cessazione', True),
-                ('note_provvedimenti', 'Note provvedimenti', True),
                 ('altri_dati', 'Altri dati', True), ('note', 'Note', True),
             ]}
-            catalogo = elenco_tipologie(user['id'])
+            if editable:
+                def maiuscole(e):
+                    c=e.control
+                    value=(c.value or '').upper()
+                    if c.value!=value:
+                        c.value=value
+                        page.update()
+                for key in ('nome','partita_iva_cf'):
+                    fields[key].capitalization=ft.TextCapitalization.CHARACTERS
+                    fields[key].on_change=maiuscole
+            try:
+                riepilogo = prov.riepilogo(prov.elenco(user['id'], item_id)) if item_id is not None else ''
+                catalogo = elenco_tipologie(user['id'])
+            except Exception as exc:
+                notify('Errore caricamento scheda: '+str(exc), True)
+                return
+            fields['riepilogo_provvedimenti'] = ft.TextField(
+                label='Provvedimenti', value=riepilogo, read_only=True, multiline=True, min_lines=4, max_lines=16,
+                text_size=11, width=820)
             tipo_attuale = item.get('tipologia') or 'Non specificata'
             fields['tipologia'] = ft.Dropdown(
                 label='Tipologia', value=tipo_attuale,
@@ -455,71 +492,126 @@ def main(page: ft.Page):
                 cols = []
                 for key in keys:
                     control = fields[key]
-                    wide = key in ('descrizione', 'note', 'note_provvedimenti', 'altri_dati',
+                    wide = key in ('descrizione', 'note', 'riepilogo_provvedimenti', 'altri_dati',
                                    'riscontro_inizio', 'riscontro_cessazione')
                     cols.append(ft.Container(content=control, col={'sm': 12, 'md': 12 if wide else 6, 'lg': 12 if wide else 4}))
                 controls.append(ft.ResponsiveRow(cols, spacing=10, run_spacing=10))
                 return ft.Container(padding=12, border_radius=8,
                     bgcolor=ft.Colors.BLUE_GREY_50, content=ft.Column(controls, spacing=9))
 
-            error = ft.Text(color=ft.Colors.RED_700)
+            error = ft.Text(color=ft.Colors.RED_700, selectable=True)
+            header_buttons = []
             detail_controls = []
             if item_id is not None:
                 stato_colori = {'Attiva': ft.Colors.GREEN_700, 'Da iniziare': ft.Colors.ORANGE_700,
                                 'Sospesa': ft.Colors.AMBER_800, 'Cessata': ft.Colors.RED_700}
-                detail_controls.append(ft.Text('Stato attuale: ' + item['stato'],
-                    weight=ft.FontWeight.BOLD,
-                    color=stato_colori.get(item['stato'], ft.Colors.GREY_700)))
-            detail_controls.extend([
-                gruppo('Dati iniziali', ['numero_fascicolo', 'tipologia']),
-                gruppo('Anagrafica attività', ['nome', 'titolare', 'partita_iva_cf', 'pec', 'indirizzo', 'descrizione']),
-                gruppo('Inizio attività', ['data_inizio', 'protocollo_inizio', 'riscontro_inizio']),
-                gruppo('Cessazione', ['data_cessazione', 'protocollo_cessazione', 'riscontro_cessazione']),
-                gruppo('Note provvedimenti (anche preesistenti)', ['note_provvedimenti']),
-                gruppo('Altri dati', ['altri_dati', 'note']), error,
-            ])
-            if item_id is not None:
+                stato_label = ft.Text('Stato attuale: ' + item['stato'],weight=ft.FontWeight.BOLD,
+                    color=stato_colori.get(item['stato'], ft.Colors.GREY_700))
+                detail_controls.append(stato_label)
                 def on_prov_close():
-                    nuovo = dettaglio(user['id'], item_id)
-                    detail_controls[0].value = 'Stato attuale: ' + nuovo['stato']
-                    detail_controls[0].color = stato_colori.get(nuovo['stato'], ft.Colors.GREY_700)
-                    refresh()
+                    try:
+                        nuovo = dettaglio(user['id'], item_id)
+                        stato_label.value = 'Stato attuale: ' + nuovo['stato']
+                        stato_label.color = stato_colori.get(nuovo['stato'], ft.Colors.GREY_700)
+                        fields['riepilogo_provvedimenti'].value = prov.riepilogo(prov.elenco(user['id'], item_id))
+                        refresh()
+                    except Exception as exc:
+                        error.value = str(exc)
+                        error.color = ft.Colors.RED_700
+                        page.update()
                 from attivita_provvedimenti_ui import apri_provvedimenti
-                detail_controls.insert(-2, ft.OutlinedButton('Provvedimenti e allegati',
-                    icon=ft.Icons.FOLDER_OPEN, on_click=lambda e: apri_provvedimenti(page, user, item_id, can_update, on_prov_close)))
+                def open_prov(e):
+                    try:
+                        apri_provvedimenti(page, user, item_id, can_update, on_prov_close)
+                    except Exception as exc:
+                        error.value = str(exc)
+                        error.color = ft.Colors.RED_700
+                        page.update()
+                header_buttons.extend([
+                    ft.OutlinedButton('Provvedimenti e allegati',icon=ft.Icons.FOLDER_OPEN,on_click=open_prov),
+                    ft.OutlinedButton('Stampa scheda',icon=ft.Icons.PRINT,on_click=lambda e: stampa_scheda_attivita(item_id,error))])
             else:
-                detail_controls.insert(-1, ft.Text('Salvare il fascicolo per aggiungere provvedimenti e allegati.'))
-            dlg = ft.AlertDialog(modal=True,
-                title=ft.Text('Nuova attività economica' if item_id is None else 'Dettaglio attività economica'),
-                content=ft.Container(width=850, height=560,
-                    content=ft.Column(detail_controls, expand=True, scroll=ft.ScrollMode.AUTO)),
-                actions=[])
-
-            def save(e):
-                try:
-                    values = {key: control.value for key, control in fields.items()}
-                    saved_id = salva(user['id'], user['username'], values, item_id)
-                    page.pop_dialog()
-                    refresh()
-                    notify('Attività salvata correttamente.')
-                    if item_id is None:
-                        open_detail(saved_id)
-                except (ValueError, PermissionError) as exc:
-                    error.value = str(exc)
-                    page.update()
-                except Exception as exc:
-                    error.value = 'Salvataggio non riuscito: ' + str(exc)
-                    page.update()
-            dlg.actions = [ft.TextButton('Chiudi', on_click=lambda e: page.pop_dialog())]
-            if item_id is None and editable:
                 def nuovo_numero(e):
                     try:
                         fields['numero_fascicolo'].value = prossimo_fascicolo(user['id'])
                         error.value = ''
                     except Exception as exc:
                         error.value = str(exc)
+                        error.color = ft.Colors.RED_700
                     page.update()
-                dlg.actions.append(ft.TextButton('Ricalcola fascicolo', on_click=nuovo_numero))
+                header_buttons.append(ft.OutlinedButton('Ricalcola fascicolo',icon=ft.Icons.REFRESH,on_click=nuovo_numero))
+            detail_controls.extend([
+                gruppo('Dati iniziali', ['numero_fascicolo', 'tipologia']),
+                gruppo('Anagrafica attività', ['nome', 'titolare', 'partita_iva_cf', 'pec', 'indirizzo', 'descrizione']),
+                gruppo('Inizio attività', ['data_inizio', 'protocollo_inizio', 'riscontro_inizio']),
+                gruppo('Cessazione', ['data_cessazione', 'protocollo_cessazione', 'riscontro_cessazione']),
+                ft.ResponsiveRow([ft.Container(content=fields['riepilogo_provvedimenti'],col=12)]),
+                gruppo('Altri dati', ['altri_dati', 'note']),
+            ])
+            if item.get('note_provvedimenti'):
+                detail_controls.insert(-1, ft.TextField(label='Note storiche dei provvedimenti (archivio)',
+                    value=item['note_provvedimenti'],read_only=True,multiline=True,min_lines=2,max_lines=5))
+            if item_id is None:
+                detail_controls.append(ft.Text('Salvare il fascicolo per aggiungere provvedimenti e allegati.'))
+            dlg = ft.AlertDialog(modal=True,
+                title=ft.Text('Nuova attività economica' if item_id is None else 'Dettaglio attività economica'),
+                content=ft.Container(width=900, height=560,
+                    content=ft.Column([error,ft.Row(header_buttons,wrap=True),
+                        ft.Column(detail_controls,expand=True,scroll=ft.ScrollMode.AUTO)],spacing=8)),actions=[])
+
+            def save(e):
+                from attivita import controlli_salvataggio
+                from controlli_fiscali import normalizza_fiscale
+                def fallito(exc):
+                    error.value = str(exc)
+                    error.color = ft.Colors.RED_700
+                    page.update()
+                try:
+                    values = {key: control.value for key, control in fields.items() if key != 'riepilogo_provvedimenti'}
+                    values['nome']=(values['nome'] or '').strip().upper()
+                    values['partita_iva_cf']=normalizza_fiscale(values['partita_iva_cf'])
+                    fields['nome'].value=values['nome']
+                    fields['partita_iva_cf'].value=values['partita_iva_cf']
+                    controllo=controlli_salvataggio(user['id'],values,item_id)
+                except Exception as exc:
+                    fallito(exc)
+                    return
+
+                def esegui_salvataggio():
+                    try:
+                        saved_id=salva(user['id'],user['username'],values,item_id)
+                        page.pop_dialog()
+                        refresh()
+                        notify('Attività salvata correttamente.')
+                        if item_id is None:
+                            open_detail(saved_id)
+                    except Exception as exc:
+                        fallito(exc)
+
+                matches=controllo['matches']
+                if not matches and not controllo['avviso_storico']:
+                    esegui_salvataggio()
+                    return
+                error.value=''
+                rows=[]
+                if controllo['avviso_storico']:
+                    rows.append(ft.Text('Identificativo fiscale storico non valido: '+controllo['avviso_storico']+
+                        ' Puoi correggerlo oppure conservarlo invariato.',color=ft.Colors.AMBER_800))
+                if matches:
+                    rows.append(ft.Text('Verificare i fascicoli prima di proseguire. La coincidenza fiscale può indicare sedi diverse della stessa impresa.'))
+                for match in matches:
+                    rows.append(ft.Container(padding=9,bgcolor=ft.Colors.BLUE_GREY_50,border_radius=6,
+                        content=ft.Column([ft.Text(f"{match['fascicolo']} — {match['nome']}",weight=ft.FontWeight.BOLD),
+                        ft.Text(match['titolare'] or 'Titolare non indicato',size=12),
+                        ft.Text(' · '.join(match['motivi']),size=12,color=ft.Colors.AMBER_800)])))
+                def conferma(e):
+                    page.pop_dialog()
+                    esegui_salvataggio()
+                page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Verifica attività simili e identificativi'),
+                    content=ft.Container(width=720,height=400,content=ft.Column(rows,scroll=ft.ScrollMode.AUTO)),
+                    actions=[ft.TextButton('Torna alla modifica',on_click=lambda e:page.pop_dialog()),
+                        ft.Button('Salva comunque',on_click=conferma)]))
+            dlg.actions = [ft.TextButton('Chiudi', on_click=lambda e: page.pop_dialog())]
             if editable:
                 dlg.actions.append(ft.Button('Salva', icon=ft.Icons.SAVE, on_click=save))
             page.show_dialog(dlg)
@@ -545,7 +637,9 @@ def main(page: ft.Page):
         if can_create:
             buttons.append(ft.Button('Nuova attività', icon=ft.Icons.ADD, on_click=lambda e: open_detail()))
         if can_update:
-            buttons.append(ft.OutlinedButton('Gestisci tipologie', icon=ft.Icons.CATEGORY, on_click=manage_tipologie))
+            buttons.append(ft.OutlinedButton('Tipologie attività', icon=ft.Icons.CATEGORY, on_click=manage_tipologie))
+            from attivita_provvedimenti_ui import gestisci_tipologie
+            buttons.append(ft.OutlinedButton('Tipologie provvedimenti',icon=ft.Icons.CATEGORY,on_click=lambda e: gestisci_tipologie(page,user,refresh)))
         content.controls.extend([
             ft.Text('Registro attività economiche', size=17, weight=ft.FontWeight.W_600),
             ft.Row([search, status], wrap=True, spacing=12),

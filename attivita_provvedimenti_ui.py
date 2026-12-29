@@ -1,6 +1,7 @@
 """Dialoghi Flet per lo storico provvedimenti del fascicolo."""
 from datetime import date
 from pathlib import Path
+from unicodedata import normalize
 import flet as ft
 import attivita_provvedimenti as api
 
@@ -13,11 +14,9 @@ def apri_provvedimenti(page, user, aid, editable, on_close):
         try:
             lista.controls.clear()
             for p in api.elenco(uid,aid):
-                note = ' | '.join(v for v in (p['numero'], 'Prot. '+p['protocollo'] if p['protocollo'] else '',
-                    p['stato'], ('Dal '+p['data_sospensione_inizio']+' al '+(p['data_sospensione_fine'] or '—')) if p['data_sospensione_inizio'] else '') if v)
                 lista.controls.append(ft.Container(padding=10,bgcolor=ft.Colors.BLUE_GREY_50,border_radius=8,
-                    content=ft.Row([ft.Column([ft.Text(p['data']+' · '+p['tipologia'],weight=ft.FontWeight.BOLD),
-                        ft.Text(note,size=12),ft.Text(p['descrizione'])],expand=True),
+                    content=ft.Row([ft.Column([ft.Text(api.intestazione(p),weight=ft.FontWeight.BOLD),
+                        ft.Text(p['descrizione'] or '—',size=12)],expand=True),
                         ft.IconButton(ft.Icons.CHEVRON_RIGHT,tooltip='Dettaglio',on_click=lambda e,r=p: dettaglio(r))])))
             if not lista.controls: lista.controls.append(ft.Text('Nessun provvedimento registrato.'))
             errore.value=''
@@ -39,8 +38,10 @@ def apri_provvedimenti(page, user, aid, editable, on_close):
             ('data_sospensione_fine','Fine sospensione (GG/MM/AAAA)','',False)]:
             controls[key]=ft.TextField(label=label,value=record.get(key,value),read_only=not editable,
                 multiline=multi,min_lines=2 if multi else 1,max_lines=4 if multi else 1)
-        controls['tipologia']=ft.Dropdown(label='Tipologia',value=record.get('tipologia','SCIA'),
-            options=[ft.dropdown.Option(t) for t in api.TIPI],disabled=not editable)
+        tipi=[r['nome'] for r in api.elenco_tipologie(uid)]
+        controls['tipologia']=ft.Dropdown(label='Tipologia',
+            value=record.get('tipologia', 'SCIA' if 'SCIA' in tipi else (tipi[0] if tipi else None)),
+            options=[ft.dropdown.Option(t) for t in tipi],disabled=not editable)
         controls['stato']=ft.Dropdown(label='Stato',value=record.get('stato','Non applicabile'),
             options=[ft.dropdown.Option(t) for t in api.STATI],disabled=not editable)
 
@@ -109,7 +110,72 @@ def apri_provvedimenti(page, user, aid, editable, on_close):
         page.pop_dialog()
         on_close()
     actions=[ft.TextButton('Chiudi',on_click=close)]
-    if editable: actions.append(ft.Button('Nuovo provvedimento',icon=ft.Icons.ADD,on_click=lambda e: dettaglio()))
+    if editable:
+        actions.append(ft.OutlinedButton('Gestisci tipologie',icon=ft.Icons.CATEGORY,on_click=lambda e: gestisci_tipologie(page,user,aggiorna)))
+        actions.append(ft.Button('Nuovo provvedimento',icon=ft.Icons.ADD,on_click=lambda e: dettaglio()))
     page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Provvedimenti e pratiche — dal più recente'),
         content=ft.Container(width=760,height=480,content=ft.Column([errore,lista],scroll=ft.ScrollMode.AUTO)),actions=actions))
     aggiorna()
+
+def gestisci_tipologie(page, user, on_close=lambda:None):
+    """Catalogo generale: stesso permesso di modifica attività."""
+    uid,actor=user['id'],user['username']
+    selected=None
+    nome=ft.TextField(label='Denominazione',max_length=80)
+    sosp=ft.Checkbox(label='Produce sospensione dell’attività',value=False)
+    msg=ft.Text(color=ft.Colors.RED_700,selectable=True)
+    records=ft.Column(spacing=4)
+    def scegli(r):
+        nonlocal selected
+        selected=r['nome']
+        nome.value=selected
+        sosp.value=r['sospensione']
+        msg.value=''
+        page.update()
+    def nuovo(e=None):
+        nonlocal selected
+        selected=None
+        nome.value=''
+        sosp.value=False
+        msg.value=''
+        page.update()
+    def aggiorna():
+        records.controls.clear()
+        for r in api.elenco_tipologie(uid):
+            records.controls.append(ft.Row([
+                ft.Column([ft.Text(r['nome'],weight=ft.FontWeight.BOLD),
+                           ft.Text('Sospensiva' if r['sospensione'] else 'Non sospensiva',size=11)],expand=True),
+                ft.IconButton(ft.Icons.EDIT,tooltip='Modifica',on_click=lambda e,r=r: scegli(r)),
+                ft.IconButton(ft.Icons.DELETE_OUTLINE,tooltip='Elimina',on_click=lambda e,r=r: conferma(r))]))
+    def salva(e):
+        nonlocal selected
+        try:
+            api.salva_tipologia(uid,actor,nome.value,sosp.value,selected)
+            selected=normalize('NFC',nome.value.strip())
+            msg.value='Tipologia salvata.'
+            msg.color=ft.Colors.GREEN_700
+            aggiorna()
+        except Exception as exc:
+            msg.value=str(exc);msg.color=ft.Colors.RED_700
+        page.update()
+    def conferma(r):
+        def elimina(e):
+            page.pop_dialog()
+            try:
+                api.elimina_tipologia(uid,actor,r['nome'])
+                if selected==r['nome']: nuovo()
+                aggiorna()
+                msg.value='Tipologia eliminata.';msg.color=ft.Colors.GREEN_700
+            except Exception as exc:
+                msg.value=str(exc);msg.color=ft.Colors.RED_700
+            page.update()
+        page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Elimina tipologia'),
+            content=ft.Text('Eliminare '+r['nome']+'? Le tipologie in uso non possono essere cancellate.'),
+            actions=[ft.TextButton('Annulla',on_click=lambda e:page.pop_dialog()),ft.Button('Elimina',on_click=elimina)]))
+    def close(e):
+        page.pop_dialog()
+        on_close()
+    aggiorna()
+    page.show_dialog(ft.AlertDialog(modal=True,title=ft.Text('Tipologie dei provvedimenti'),
+        content=ft.Container(width=640,height=460,content=ft.Column([msg,nome,sosp,ft.Divider(),records],scroll=ft.ScrollMode.AUTO)),
+        actions=[ft.OutlinedButton('Nuova',on_click=nuovo),ft.Button('Salva tipologia',on_click=salva),ft.TextButton('Chiudi',on_click=close)]))
