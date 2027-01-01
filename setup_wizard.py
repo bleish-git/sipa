@@ -1,4 +1,4 @@
-"""First-run graphical and CLI setup for SIPA 0.72.
+"""First-run graphical and CLI setup for SIPA 0.76.3.
 
 An existing database is only inspected, never migrated, stamped or seeded.
 """
@@ -46,9 +46,8 @@ def _engine(values, *, readonly=False):
             # mode=ro prevents SQLite from creating or changing the database.
             return create_engine('sqlite+pysqlite://', creator=lambda: sqlite3.connect(f'file:{path.as_posix()}?mode=ro', uri=True), pool_pre_ping=True)
         return create_engine(URL.create('sqlite', database=str(path)), pool_pre_ping=True)
-    password = os.environ.get(str(values['password_env']))
-    if not password:
-        raise ValueError('Impostare la variabile ambiente della password PostgreSQL prima di procedere.')
+    from credential_store import get_password
+    password = values.get('_password') or get_password(values)
     url = URL.create('postgresql+psycopg', username=values['username'], password=password,
                      host=values['host'], port=int(values['port']), database=values['database'],
                      query={'sslmode': values['sslmode'], 'connect_timeout': '5'})
@@ -211,7 +210,7 @@ def setup(values, mode, username, password, audit_key_path=None, *, allow_create
 def cli_setup():
     if CONFIG.exists():
         raise SystemExit('Configurazione già presente: --init-admin è riservato alla prima installazione.')
-    print('SIPA 0.72 — configurazione iniziale senza interfaccia grafica')
+    print('SIPA 0.76.3 — configurazione iniziale senza interfaccia grafica')
     mode = input('Operazione: [1] Crea nuovo / [2] Collega esistente: ').strip()
     if mode not in ('1', '2'):
         raise SystemExit('Operazione non valida')
@@ -228,10 +227,11 @@ def cli_setup():
         values['sqlite_path'] = input(f"Percorso DB SQLite [{values['sqlite_path']}]: ").strip() or values['sqlite_path']
     else:
         for key, label in [('host','Host'),('port','Porta'),('database','Database'),('username','Utente PostgreSQL'),
-                           ('password_env','Variabile ambiente password'),('sslmode','TLS (disable/allow/prefer/require/verify-ca/verify-full)')]:
+                           ('sslmode','TLS (disable/allow/prefer/require/verify-ca/verify-full)')]:
             value = input(f'{label} [{values[key]}]: ').strip()
             if value:
                 values[key] = value
+        values['_password'] = getpass.getpass('Password PostgreSQL (salvata nel portafoglio): ')
     audit_file = input('Percorso chiave audit esistente (.sipa_audit_key), se necessaria [invio=cartella SIPA]: ').strip() if mode == '2' else None
     allow_create = False
     if mode == '1' and driver == 'postgresql':
@@ -253,7 +253,7 @@ def launch_gui():
     import flet as ft
 
     def wizard(page: ft.Page):
-        page.title = 'SIPA 0.72 — prima configurazione'
+        page.title = 'SIPA 0.76.3 — prima configurazione'
         page.window.width = 850
         page.window.height = 760
         page.scroll = ft.ScrollMode.AUTO
@@ -273,13 +273,13 @@ def launch_gui():
         port = ft.TextField(label='Porta', value=str(DEFAULT['port']), width=110)
         dbname = ft.TextField(label='Nome database', value=DEFAULT['database'], width=220)
         dbuser = ft.TextField(label='Utente PostgreSQL', value=DEFAULT['username'], width=220)
-        pwenv = ft.TextField(label='Variabile ambiente password PostgreSQL', value=DEFAULT['password_env'], width=380)
+        pgpassword = ft.TextField(label='Password PostgreSQL (Keyring)', password=True, can_reveal_password=True, width=380)
         ssl = ft.Dropdown(label='TLS / SSL', value='require', options=[ft.dropdown.Option(x) for x in ('disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full')], width=210)
         ssl_warning = ft.Text('ATTENZIONE: disable disattiva la cifratura del collegamento; allow/prefer possono usare connessioni non cifrate. Usare soltanto su una rete isolata e autorizzata.', color=ft.Colors.ORANGE_800, size=12)
         warning = ft.Text(WARNING, color=ft.Colors.ORANGE_800, size=12)
-        postgres_info = ft.Text('Configurare prima la variabile ambiente della password PostgreSQL sul PC.', size=12)
+        postgres_info = ft.Text('La password verrà salvata nel portafoglio di sistema dopo la verifica della connessione.', size=12)
         pgcontrols = ft.Column([ft.Row([host, port, dbname], wrap=True),
-                                ft.Row([dbuser, pwenv, ssl], wrap=True), ssl_warning, postgres_info])
+                                ft.Row([dbuser, pgpassword, ssl], wrap=True), ssl_warning, postgres_info])
         audit_path = ft.TextField(label='Chiave audit originale (.sipa_audit_key): percorso facoltativo', width=650)
         msg = ft.Text(color=ft.Colors.RED_700, selectable=True)
         def change(e=None):
@@ -298,7 +298,9 @@ def launch_gui():
                     raise ValueError('Le password non coincidono.')
                 values = dict(DEFAULT, driver=driver.value, sqlite_path=path.value,
                               host=host.value, port=port.value, database=dbname.value,
-                              username=dbuser.value, password_env=pwenv.value, sslmode=ssl.value)
+                              username=dbuser.value, sslmode=ssl.value)
+                if values['driver'] == 'postgresql':
+                    values['_password'] = pgpassword.value
                 identity = (values['driver'], values['host'], str(values['port']), values['database'], values['username'], values['sslmode'])
                 allow_create = False
                 if mode.value == 'new' and driver.value == 'postgresql':
@@ -332,7 +334,7 @@ def launch_gui():
         driver.on_change = change
         submit = ft.Button('Verifica e completa configurazione', on_click=proceed)
         page.add(ft.Container(padding=25, content=ft.Column([
-            ft.Text('SIPA 0.72 · Prima configurazione', size=25, weight=ft.FontWeight.BOLD),
+            ft.Text('SIPA 0.76.3 · Prima configurazione', size=25, weight=ft.FontWeight.BOLD),
             ft.Text('Credenziali amministrative: per un nuovo archivio verrà creato questo utente; '
                     'per un archivio esistente ne verrà verificata la password senza modificarlo.'),
             username, password, confirm, ft.Divider(), ft.Text('Operazione', weight=ft.FontWeight.BOLD), mode,

@@ -26,9 +26,8 @@ def _pg_env():
     c = read_settings()
     if c['driver'] != 'postgresql':
         raise RuntimeError('Questo comando richiede PostgreSQL')
-    password = os.getenv(c['password_env'])
-    if not password:
-        raise RuntimeError(f'Variabile {c["password_env"]} non impostata')
+    from credential_store import get_password
+    password = get_password(c)
     env = {**os.environ, 'PGPASSWORD': password, 'PGSSLMODE': c['sslmode']}
     common = ['--no-password', '-h', c['host'], '-p', str(c['port']), '-U', c['username']]
     return c, env, common
@@ -53,7 +52,7 @@ def backup_sql(destination, *, require_current=True):
         if result.returncode or not sql.exists() or sql.stat().st_size == 0:
             raise RuntimeError('Esportazione PostgreSQL fallita: ' + result.stderr[-500:])
         os.chmod(sql, 0o600)
-        manifest = {'application':'SIPA','application_version':'0.72','format':3,
+        manifest = {'application':'SIPA','application_version':'0.76.3','format':3,
                     'engine':'postgresql','schema_revision':revision(),
                     'database':sql.name,'sha256':_sha(sql),
                     'created_at':datetime.now(timezone.utc).isoformat(),

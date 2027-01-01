@@ -1,6 +1,6 @@
 ## SIPA — Sistema Informativo Polizia Amministrativa 
 
-**Versione 0.76.2** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
+**Versione 0.76.3** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
 
 [Repository GitHub — bleish-git/sipa](https://github.com/bleish-git/sipa) · **Licenza MIT**
 
@@ -58,7 +58,7 @@ La procedura chiede prima username e password amministrativi, poi consente di sc
 - **Crea nuovo database:** crea lo schema in un file SQLite nuovo, oppure su un database PostgreSQL predisposto e vuoto; crea il primo amministratore (password di almeno 8 caratteri con almeno una lettera e un numero).
 - **Collega database esistente:** controlla connessione, tabelle e colonne richieste, revisione Alembic, presenza degli utenti e credenziali di un account amministratore già presente. Il controllo è in sola lettura: nessuna migrazione, scrittura o creazione di utenti. Uno schema incompatibile viene rifiutato.
 
-È possibile configurare **SQLite** oppure **PostgreSQL**. Per SQLite viene mostrato l'avviso che **non è consigliato l'uso del file su condivisioni di rete o con client concorrenti**. Per PostgreSQL occorre rendere disponibile sul PC la variabile d'ambiente contenente la password del server (predefinita `SIPA_PG_PASSWORD`).
+È possibile configurare **SQLite** oppure **PostgreSQL**. Per SQLite viene mostrato un avviso sull'uso concorrente; per PostgreSQL la password tecnica è richiesta nella procedura guidata e salvata in Keyring dopo la verifica.
 
 Alla conclusione della configurazione, chiudere la finestra e **riavviare SIPA**.
 
@@ -112,16 +112,9 @@ La sezione **Amministrazione → Configura database** mostra il motore scelto (n
 
 **SQLite:** percorso del file `.db`. È la configurazione predefinita, adatta all'uso locale. Non utilizzare un file SQLite condiviso via SMB come database concorrente per più client.
 
-**PostgreSQL:** host, porta (predefinita `5432`), nome del database, utente, nome della variabile d'ambiente contenente la password e modalità TLS (`require`, `verify-ca`, `verify-full`). La password non viene scritta nel JSON di configurazione.
+**PostgreSQL:** host, porta (predefinita `5432`), nome del database, utente e modalità TLS (`require`, `verify-ca`, `verify-full` consigliati). La password viene recuperata dal portafoglio di sistema e non scritta nel JSON.
 
-Esempio Linux, utilizzando il nome predefinito della variabile d'ambiente:
-
-```bash
-export SIPA_PG_PASSWORD='password_da_impostare_localmente'
-python main.py
-```
-
-L'ambiente deve contenere la variabile anche quando vengono eseguiti i comandi `cli.py`. La configurazione attiva è letta dal file `sipa_database.json`; non sono previsti override tramite URL ambientali.
+In Linux con un portafoglio di sistema configurato e sbloccato, avviare normalmente `python main.py`. Per registrare o aggiornare la password PostgreSQL tramite terminale usare `python cli.py --set-db-password`.
 
 **La selezione del motore non importa né converte i dati esistenti.** Prima di usare PostgreSQL con dati operativi, verificare connettività, certificati TLS, permessi, backup, ripristino e compatibilità delle migrazioni.
 
@@ -367,3 +360,17 @@ rimane 0.3.2. L'aggiornamento incrementale è destinato alla 0.75.
 ### Correzione 0.76.2
 
 La stampa elenco non richiede un anno: il filtro vuoto o Tutti include qualsiasi anno, mantenendo ricerca e stato.
+
+
+## Credenziali PostgreSQL in Keyring (v0.76.3)
+
+La password tecnica PostgreSQL è custodita nel portafoglio del sistema operativo: Windows Credential Manager su Windows e Secret Service (es. GNOME Keyring) su Linux. Non viene salvata in `sipa_database.json` e non viene letta dalla variabile `SIPA_PG_PASSWORD`. Ogni postazione/utente OS ha un portafoglio locale: la configurazione delle credenziali va eseguita su ciascuna postazione.
+
+- Prima configurazione: inserire la password PostgreSQL nella procedura guidata; viene salvata soltanto dopo una verifica positiva.
+- Installazioni già configurate: al primo avvio, in mancanza di credenziale Keyring, SIPA apre una schermata di richiesta password, la verifica e la salva. Riavviare successivamente SIPA.
+- Per configurare una password dal terminale: `python cli.py --set-db-password`; non passarla come argomento CLI. Questa operazione è disponibile anche per le configurazioni `--target-config`.
+- Linux Mint: installare un servizio Secret Service, ad esempio `gnome-keyring`, e utilizzare una sessione grafica con portafoglio sbloccato. SIPA non usa fallback su file di testo.
+- Le procedure `pg_dump` e `psql` ricevono `PGPASSWORD` esclusivamente nell'ambiente del processo figlio; non è una configurazione persistente, né viene salvata su disco.
+- Se è stato fatto uso di variabili d'ambiente o script con password in chiaro, rimuoverli manualmente dopo la migrazione riuscita. Non cambiare la password del server senza prima predisporre l'aggiornamento delle postazioni.
+
+Non sono previste migrazioni Alembic per questo aggiornamento.

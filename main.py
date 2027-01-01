@@ -1,6 +1,6 @@
 """SIPA - Sistema Informativo Polizia Amministrativa."""
 import sys
-from db_settings import CONFIG
+from db_settings import CONFIG, read_settings
 
 # First-run setup must happen before importing database, which creates the engine.
 if __name__ == '__main__':
@@ -12,6 +12,14 @@ if __name__ == '__main__':
         from setup_wizard import launch_gui
         launch_gui()
         raise SystemExit(0)
+    if read_settings()['driver'] == 'postgresql':
+        from credential_store import get_password, CredentialError
+        try:
+            get_password(read_settings())
+        except CredentialError:
+            from keyring_setup_ui import launch_password_setup
+            launch_password_setup()
+            raise SystemExit(0)
 
 import json
 import traceback
@@ -116,7 +124,7 @@ def main(page: ft.Page):
                 ft.Text('Sistema Informativo Polizia Amministrativa', size=15, text_align=ft.TextAlign.CENTER),
                 ft.Divider(), username, password, error,
                 ft.Button('Accedi', icon=ft.Icons.LOGIN, width=350, on_click=submit),
-                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.76.2 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
+                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.76.3 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
             ], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
         page.add(ft.Container(content=card, alignment=ft.Alignment.CENTER, expand=True, bgcolor=ft.Colors.BLUE_GREY_50))
         page.update()
@@ -1478,9 +1486,9 @@ def main(page: ft.Page):
             port = ft.TextField(label='Porta', value=str(c.get('port', 5432)))
             dbname = ft.TextField(label='Nome database', value=c.get('database', 'sipa'))
             dbuser = ft.TextField(label='Utente PostgreSQL', value=c.get('username', 'sipa'))
-            envname = ft.TextField(label='Variabile ambiente della password', value=c.get('password_env', 'SIPA_PG_PASSWORD'))
+            pgpassword = ft.TextField(label='Password PostgreSQL (vuota = usa Keyring)', password=True, can_reveal_password=True)
             ssl = ft.Dropdown(label='Sicurezza TLS', value=c.get('sslmode', 'require'), options=[ft.dropdown.Option(x) for x in ('require', 'verify-ca', 'verify-full')])
-            info = ft.Text('La password non viene salvata: impostare la variabile ambiente prima di avviare SIPA.', size=12)
+            info = ft.Text('La nuova password viene salvata nel portafoglio di sistema dopo la verifica.', size=12)
             admin_user = ft.TextField(label='Amministratore del database di destinazione')
             admin_password = ft.TextField(label='Password amministratore del database di destinazione', password=True, can_reveal_password=True)
             audit_source = ft.TextField(label='Percorso chiave audit originale (se diversa da quella locale)', width=550)
@@ -1488,7 +1496,7 @@ def main(page: ft.Page):
             fields = ft.Column(spacing=8, tight=True)
             def refresh_fields(e=None):
                 value = getattr(getattr(e, 'control', None), 'value', None) or kind.value
-                fields.controls = [path] if value == 'sqlite' else [host, port, dbname, dbuser, envname, ssl, info]
+                fields.controls = [path] if value == 'sqlite' else [host, port, dbname, dbuser, pgpassword, ssl, info]
                 page.update()
             kind.on_select = refresh_fields
             kind.on_change = refresh_fields
@@ -1497,7 +1505,7 @@ def main(page: ft.Page):
                     from db_management import connect_existing
                     result = connect_existing({'driver': c['driver'], 'sqlite_path': path.value, 'host': host.value,
                                    'port': port.value, 'database': dbname.value, 'username': dbuser.value,
-                                   'password_env': envname.value, 'sslmode': ssl.value},
+                                   'sslmode': ssl.value, '_password': pgpassword.value or None},
                                    admin_user.value or '', admin_password.value or '', audit_source.value or None)
                     page.pop_dialog()
                     notify('Collegamento verificato (revisione '+str(result['revision'])+'). Configurazione salvata. Riavviare SIPA.')

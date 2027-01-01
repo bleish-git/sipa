@@ -5,9 +5,8 @@ from sqlalchemy.engine import URL
 
 
 def _url(cfg, database):
-    secret = os.environ.get(cfg['password_env'])
-    if not secret:
-        raise ValueError('Impostare la variabile ambiente ' + cfg['password_env'])
+    from credential_store import get_password
+    secret = cfg.get('_password') or get_password(cfg)
     return URL.create('postgresql+psycopg', username=cfg['username'], password=secret,
                       host=cfg['host'], port=int(cfg['port']), database=database,
                       query={'sslmode': cfg['sslmode'], 'connect_timeout': '5'})

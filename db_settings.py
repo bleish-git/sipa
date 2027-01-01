@@ -15,7 +15,7 @@ LEGACY = Path.home() / '.config' / 'sipa' / 'database.json'
 DEFAULT = {
     'driver': 'sqlite', 'sqlite_path': str(BASE / 'sipa.db'),
     'host': '127.0.0.1', 'port': 5432, 'database': 'sipa',
-    'username': 'sipa', 'password_env': 'SIPA_PG_PASSWORD',
+    'username': 'sipa',
     'sslmode': 'require',
 }
 
@@ -69,14 +69,11 @@ def validate(values):
             raise ValueError('Porta PostgreSQL non valida') from exc
         if not 1 <= port <= 65535:
             raise ValueError('Porta PostgreSQL non valida')
-        env = str(values.get('password_env') or '').strip()
-        if not env.isidentifier():
-            raise ValueError('Nome variabile ambiente password non valido')
         if values.get('sslmode') not in ('disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'):
             raise ValueError('Modalità TLS non valida')
 
 
-def test_connection(values, *, allow_new_sqlite=False):
+def test_connection(values, *, allow_new_sqlite=False, password=None):
     """Test real connectivity; do not persist untested settings."""
     result = _normalized(values)
     if result['driver'] == 'sqlite' and allow_new_sqlite:
@@ -90,10 +87,10 @@ def test_connection(values, *, allow_new_sqlite=False):
     if result['driver'] == 'sqlite':
         url = URL.create('sqlite', database=str(Path(result['sqlite_path']).expanduser().resolve()))
     else:
-        env = result['password_env']
-        password = os.environ.get(env)
-        if not password:
-            raise RuntimeError(f'Password PostgreSQL assente: impostare {env}')
+        from credential_store import get_password
+        password = password if password is not None else values.get('_password')
+        if password is None:
+            password = get_password(result)
         url = URL.create('postgresql+psycopg', username=result['username'], password=password,
                          host=result['host'], port=int(result['port']), database=result['database'],
                          query={'sslmode': result['sslmode'], 'connect_timeout': '5'})
@@ -106,15 +103,21 @@ def test_connection(values, *, allow_new_sqlite=False):
     return result
 
 
-def save_settings(values, *, initial=False):
+def save_settings(values, *, initial=False, password=None):
     result = _normalized(values)
     if not initial and result['driver'] != read_settings()['driver']:
         raise ValueError('Il motore database non può essere modificato dalla configurazione amministrativa.')
-    test_connection(result, allow_new_sqlite=initial)
+    supplied = password if password is not None else values.get('_password')
+    test_connection(result, allow_new_sqlite=initial, password=supplied)
     if result['driver'] == 'sqlite':
         result['sqlite_path'] = str(Path(result['sqlite_path']).expanduser().resolve())
     else:
         result['port'] = int(result['port'])
+    # Prima rendi persistenti le credenziali verificate: non lasciare un JSON
+    # nuovo che non possa essere usato al riavvio.
+    if result['driver'] == 'postgresql' and supplied is not None:
+        from credential_store import save_password
+        save_password(result, supplied)
     tmp = CONFIG.with_suffix('.json.tmp')
     try:
         tmp.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -129,12 +132,8 @@ def database_url():
     s = read_settings()
     if s['driver'] == 'sqlite':
         return URL.create('sqlite', database=str(Path(s['sqlite_path']).expanduser().resolve()))
-    secret = str(s['password_env'])
-    if not secret.isidentifier():
-        raise ValueError('Nome variabile ambiente password non valido')
-    password = os.environ.get(secret)
-    if not password:
-        raise RuntimeError(f'Password PostgreSQL assente: impostare {secret}')
+    from credential_store import get_password
+    password = get_password(s)
     return URL.create('postgresql+psycopg', username=s['username'], password=password,
                       host=s['host'], port=int(s['port']), database=s['database'],
                       query={'sslmode': s['sslmode']})

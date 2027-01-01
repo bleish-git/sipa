@@ -16,6 +16,24 @@ if '--audit-key' in sys.argv:
         raise SystemExit('Manca il percorso --audit-key')
     os.environ['SIPA_TARGET_AUDIT_KEY'] = sys.argv[index+1]
 
+if '--set-db-password' in sys.argv:
+    import getpass
+    from db_settings import read_settings, test_connection, save_settings
+    from credential_store import save_password
+    cfg = read_settings()
+    if cfg['driver'] != 'postgresql':
+        raise SystemExit('La configurazione attiva non è PostgreSQL.')
+    password = getpass.getpass('Password PostgreSQL: ')
+    if not password:
+        raise SystemExit('Password vuota: annullato.')
+    test_connection(cfg, password=password)
+    save_password(cfg, password)
+    # Non riscrivere il file della configurazione principale per un target esterno.
+    if '--target-config' not in sys.argv:
+        save_settings(cfg)
+    print('Credenziale verificata e salvata in Keyring.')
+    raise SystemExit(0)
+
 from schema import revision, HEAD
 from operations import verify_audit, backup, restore, inspect_backup, maintenance_upgrade
 
