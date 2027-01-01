@@ -29,7 +29,7 @@ from db_admin_guide import DB_ADMIN_GUIDE
 ASSETS = Path(__file__).resolve().parent / 'assets'
 SECTIONS = [
     ('Dashboard', ft.Icons.DASHBOARD_OUTLINED),
-    ('Attività economiche', ft.Icons.STOREFRONT_OUTLINED),
+    ('Attività commerciali', ft.Icons.STOREFRONT_OUTLINED),
     ('Mercatino', ft.Icons.STORE_OUTLINED),
     ('Sanzioni amministrative', ft.Icons.DESCRIPTION_OUTLINED),
     ('Accertamenti', ft.Icons.FACT_CHECK_OUTLINED),
@@ -69,7 +69,7 @@ def main(page: ft.Page):
 
     def password_dialog(force=False):
         old = ft.TextField(label='Password attuale', password=True, can_reveal_password=True)
-        new = ft.TextField(label='Nuova password (min. 12 caratteri)', password=True, can_reveal_password=True)
+        new = ft.TextField(label='Nuova password (min. 8, lettere e numeri)', password=True, can_reveal_password=True)
         repeat = ft.TextField(label='Conferma nuova password', password=True, can_reveal_password=True)
         message = ft.Text(color=ft.Colors.RED_700)
         dlg = ft.AlertDialog(modal=True, title=ft.Text('Cambio password'),
@@ -116,7 +116,7 @@ def main(page: ft.Page):
                 ft.Text('Sistema Informativo Polizia Amministrativa', size=15, text_align=ft.TextAlign.CENTER),
                 ft.Divider(), username, password, error,
                 ft.Button('Accedi', icon=ft.Icons.LOGIN, width=350, on_click=submit),
-                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.75 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
+                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.76.2 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
             ], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
         page.add(ft.Container(content=card, alignment=ft.Alignment.CENTER, expand=True, bgcolor=ft.Colors.BLUE_GREY_50))
         page.update()
@@ -178,7 +178,7 @@ def main(page: ft.Page):
                 except Exception as exc:
                     traceback.print_exc()
                     content.controls.append(ft.Text(
-                        'Errore durante il caricamento delle attività economiche: '
+                        'Errore durante il caricamento delle attività commerciali: '
                         + f'{type(exc).__name__}: {exc}', color=ft.Colors.RED_700,
                         selectable=True))
             elif selected_section == 0:
@@ -205,7 +205,7 @@ def main(page: ft.Page):
         page.update()
 
     def render_attivita(content):
-        from attivita import elenco, dettaglio, salva, prossimo_fascicolo
+        from attivita import elenco, dettaglio, salva, prossimo_fascicolo, anni_fascicoli, normalizza_anno_fascicolo
         can_create = has_permission(user['id'], 'attivita.create')
         can_update = has_permission(user['id'], 'attivita.update')
         search = ft.TextField(
@@ -215,9 +215,11 @@ def main(page: ft.Page):
         )
         status = ft.Dropdown(label='Stato', value='Tutte', width=180,
             options=[ft.dropdown.Option(v) for v in ('Tutte', 'Attiva', 'Da iniziare', 'Sospesa', 'Cessata')])
+        anno = ft.Dropdown(label='Anno fascicolo', value='Tutti', width=165, options=[ft.dropdown.Option('Tutti')])
         results = ft.Column(spacing=4)
         counter = ft.Text(size=12, color=ft.Colors.GREY_700)
         displayed_records = []
+        displayed_criteria = None
 
         def stampa_scheda_attivita(pk, feedback=None):
             try:
@@ -239,7 +241,8 @@ def main(page: ft.Page):
                     notify(messaggio, True)
 
         def refresh(e=None, initial=False):
-            nonlocal displayed_records
+            nonlocal displayed_records, displayed_criteria
+            displayed_criteria = None
             term = (search.value or '').strip()
             if term and len(term) < 3:
                 results.controls = []
@@ -249,8 +252,18 @@ def main(page: ft.Page):
                     page.update()
                 return
             try:
-                data = elenco(user['id'], term, status.value or 'Tutte')
+                selected_year = normalizza_anno_fascicolo(anno.value)
+                year_value = str(selected_year) if selected_year is not None else 'Tutti'
+                years = [str(x) for x in anni_fascicoli(user['id'])]
+                # Mantieni il filtro selezionato anche se non vi sono più righe per quell’anno.
+                if selected_year is not None and year_value not in years:
+                    years.append(year_value)
+                    years.sort(reverse=True)
+                anno.options = [ft.dropdown.Option('Tutti')] + [ft.dropdown.Option(v) for v in years]
+                anno.value = year_value
+                data = elenco(user['id'], term, status.value or 'Tutte', selected_year)
                 displayed_records = data
+                displayed_criteria = (term, status.value or 'Tutte', selected_year)
                 counter.value = f'{len(data)} attività trovate'
                 results.controls = []
                 for item in data:
@@ -276,6 +289,7 @@ def main(page: ft.Page):
                 traceback.print_exc()
                 counter.value = 'Errore caricamento elenco: ' + f'{type(exc).__name__}: {exc}'
                 displayed_records = []
+                displayed_criteria = None
                 results.controls = [ft.Text(counter.value, color=ft.Colors.RED_700, selectable=True)]
             if not initial:
                 page.update()
@@ -368,7 +382,7 @@ def main(page: ft.Page):
                 page.show_dialog(ft.AlertDialog(
                     modal=True, title=ft.Text('Eliminare la tipologia?'),
                     content=ft.Text('Eliminare "' + record['nome'] + '"? '
-                                    'Se è utilizzata da attività economiche, '
+                                    'Se è utilizzata da attività commerciali, '
                                     'la cancellazione sarà impedita.'),
                     actions=[ft.TextButton('Annulla', on_click=lambda e: page.pop_dialog()),
                              ft.Button('Elimina', on_click=elimina)]))
@@ -554,7 +568,7 @@ def main(page: ft.Page):
             if item_id is None:
                 detail_controls.append(ft.Text('Salvare il fascicolo per aggiungere provvedimenti e allegati.'))
             dlg = ft.AlertDialog(modal=True,
-                title=ft.Text('Nuova attività economica' if item_id is None else 'Dettaglio attività economica'),
+                title=ft.Text('Nuova attività commerciale' if item_id is None else 'Dettaglio attività commerciale'),
                 content=ft.Container(width=900, height=560,
                     content=ft.Column([error,ft.Row(header_buttons,wrap=True),
                         ft.Column(detail_controls,expand=True,scroll=ft.ScrollMode.AUTO)],spacing=8)),actions=[])
@@ -621,10 +635,22 @@ def main(page: ft.Page):
                 if (search.value or '').strip() and len((search.value or '').strip()) < 3:
                     notify('Per stampare, inserisci almeno 3 caratteri o svuota la ricerca.', True)
                     return
-                # Query ripetuta per rendere il documento coerente coi filtri attuali.
-                records = elenco(user['id'], search.value or '', status.value or 'Tutte')
+                if not has_permission(user['id'],'attivita.read'):
+                    raise PermissionError('Consultazione non autorizzata.')
+                # Un campo anno vuoto equivale a Tutti. Se il filtro è appena
+                # cambiato, aggiorna prima l'elenco per stampare le righe mostrate.
+                criteria = ((search.value or '').strip(), status.value or 'Tutte',
+                            normalizza_anno_fascicolo(anno.value))
+                if displayed_criteria != criteria:
+                    refresh()
+                    if displayed_criteria != criteria:
+                        notify('Impossibile aggiornare l’elenco prima della stampa.', True)
+                        return
                 from stampa_attivita import stampa_pdf
-                path = stampa_pdf(records, search.value or '', status.value or 'Tutte')
+                if criteria[2] is None:
+                    path = stampa_pdf(list(displayed_records), criteria[0], criteria[1])
+                else:
+                    path = stampa_pdf(list(displayed_records), criteria[0], criteria[1], anno=criteria[2])
                 notify(f'PDF creato: {path}')
             except Exception as exc:
                 notify('Errore nella creazione del PDF: ' + str(exc), True)
@@ -632,6 +658,8 @@ def main(page: ft.Page):
         search.on_change = refresh
         status.on_select = refresh
         status.on_change = refresh
+        anno.on_select = refresh
+        anno.on_change = refresh
         buttons = [ft.OutlinedButton('Aggiorna', icon=ft.Icons.REFRESH, on_click=refresh),
                    ft.OutlinedButton('Stampa elenco PDF', icon=ft.Icons.PRINT, on_click=stampa_elenco)]
         if can_create:
@@ -641,8 +669,8 @@ def main(page: ft.Page):
             from attivita_provvedimenti_ui import gestisci_tipologie
             buttons.append(ft.OutlinedButton('Tipologie provvedimenti',icon=ft.Icons.CATEGORY,on_click=lambda e: gestisci_tipologie(page,user,refresh)))
         content.controls.extend([
-            ft.Text('Registro attività economiche', size=17, weight=ft.FontWeight.W_600),
-            ft.Row([search, status], wrap=True, spacing=12),
+            ft.Text('Registro attività commerciali', size=17, weight=ft.FontWeight.W_600),
+            ft.Row([search, status, anno], wrap=True, spacing=12),
             ft.Row(buttons, wrap=True), counter, results,
         ])
         # Carica i dati dopo aver montato i controlli nella pagina.
@@ -1222,7 +1250,7 @@ def main(page: ft.Page):
 
         def user_dialog(existing=None, mode='create'):
             username = ft.TextField(label='Nome utente', value=existing['username'] if existing else '', disabled=existing is not None)
-            password = ft.TextField(label='Password temporanea (min. 12 caratteri)', password=True, can_reveal_password=True)
+            password = ft.TextField(label='Password temporanea (min. 8, lettere e numeri)', password=True, can_reveal_password=True)
             role = ft.Dropdown(label='Ruolo', value=existing['role'] if existing else 'operatore',
                 options=[ft.dropdown.Option('admin', 'Amministratore'), ft.dropdown.Option('operatore', 'Operatore'), ft.dropdown.Option('responsabile', 'Responsabile'), ft.dropdown.Option('consultazione', 'Consultazione')])
             active = ft.Checkbox(label='Account attivo', value=existing['active'] if existing else True)
@@ -1278,7 +1306,7 @@ def main(page: ft.Page):
             # Le celle non applicabili rimangono vuote.
             areas = [
                 ('Dashboard', 'dashboard'),
-                ('Attività economiche', 'attivita'),
+                ('Attività commerciali', 'attivita'),
                 ('Verbali amministrativi', 'verbali'),
                 ('Accertamenti', 'accertamenti'),
                 ('Documenti', 'documenti'),

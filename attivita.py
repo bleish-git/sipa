@@ -1,4 +1,4 @@
-"""Gestione attività economiche; stato calcolato, mai memorizzato."""
+"""Gestione attività commerciali; stato calcolato, mai memorizzato."""
 from datetime import date, datetime
 import re
 from unicodedata import normalize
@@ -87,7 +87,12 @@ def _sospensioni(session, oggi):
 
 def stato(item, oggi=None, sospese=None):
     oggi = oggi or date.today()
-    if item.data_cessazione is not None and item.data_cessazione <= oggi:
+    # La data esplicita prevale sul protocollo: una cessazione futura
+    # non modifica lo stato corrente dell'attività.
+    if item.data_cessazione is not None:
+        if item.data_cessazione <= oggi:
+            return 'Cessata'
+    elif (item.protocollo_cessazione or '').strip():
         return 'Cessata'
     if item.data_inizio is not None and item.data_inizio > oggi:
         return 'Da iniziare'
@@ -97,6 +102,36 @@ def stato(item, oggi=None, sospese=None):
     return 'Sospesa' if item.id in sospese else 'Attiva'
 
 
+MAX_PROGRESSIVO = 2_147_483_647  # INTEGER del contatore annuale
+
+def anno_fascicolo(numero):
+    """Riconosce l'anno nel formato nuovo, storico o riferimento manuale esplicito."""
+    numero=(numero or '').strip()
+    m=re.fullmatch(r'.+/([0-9]{4})',numero) or re.fullmatch(r'([0-9]{4})\..+',numero)
+    return int(m.group(1)) if m else None
+
+
+def _progressivo_fascicolo(numero):
+    """Coppia (anno, progressivo) nei due formati numerici equivalenti."""
+    numero=(numero or '').strip()
+    m=re.fullmatch(r'([0-9]+)/([0-9]{4})',numero)
+    if m:
+        n,anno=map(int,m.groups())
+    else:
+        m=re.fullmatch(r'([0-9]{4})\.([0-9]+)',numero)
+        if not m: return None
+        anno,n=map(int,m.groups())
+    return (anno,n) if 0<=n<=MAX_PROGRESSIVO else None
+
+
+def anni_fascicoli(user_id):
+    if not has_permission(user_id,'attivita.read'):
+        raise PermissionError('Non autorizzato alla consultazione delle attività.')
+    with Session(engine) as session:
+        years={anno_fascicolo(num) for num in session.scalars(select(AttivitaEconomica.numero_fascicolo))}
+    return sorted((years-{None}) | {date.today().year},reverse=True)
+
+
 def prossimo_fascicolo(user_id, anno=None):
     if not has_permission(user_id, 'attivita.create'):
         raise PermissionError('Inserimento non autorizzato.')
@@ -104,26 +139,38 @@ def prossimo_fascicolo(user_id, anno=None):
     with Session(engine) as session:
         counter = session.get(AttivitaProgressivo, anno)
         n = counter.ultimo if counter else 0
-        for num in session.scalars(select(AttivitaEconomica.numero_fascicolo).where(
-                AttivitaEconomica.numero_fascicolo.startswith(f'{anno:04d}.'))):
-            if re.fullmatch(r'[0-9]{4}\.[0-9]{3}', num):
-                n = max(n, int(num[-3:]))
-        if n >= 999:
+        for num in session.scalars(select(AttivitaEconomica.numero_fascicolo)):
+            parsed=_progressivo_fascicolo(num)
+            if parsed and parsed[0]==anno:
+                n=max(n,parsed[1])
+        if n >= MAX_PROGRESSIVO:
             raise ValueError(f'Progressivo esaurito per {anno}.')
-        return f'{anno:04d}.{n+1:03d}'
+        return f'{n+1}/{anno:04d}'
 
 
 def _aggiorna_progressivo(session, numero):
-    if not re.fullmatch(r'[0-9]{4}\.[0-9]{3}', numero):
-        return
-    anno, ultimo = map(int, numero.split('.'))
+    parsed=_progressivo_fascicolo(numero)
+    if parsed is None: return
+    anno, ultimo = parsed
     if session.bind.dialect.name == 'postgresql':
         from sqlalchemy.dialects.postgresql import insert
     else:
         from sqlalchemy.dialects.sqlite import insert
     stmt = insert(AttivitaProgressivo).values(anno=anno, ultimo=ultimo)
+    # Aggiornamento atomico e lock della riga annuale fino al commit.
     session.execute(stmt.on_conflict_do_update(index_elements=['anno'],
         set_={'ultimo': ultimo}, where=AttivitaProgressivo.ultimo < ultimo))
+
+
+def _verifica_numero_equivalente(session, numero, item_id):
+    parsed=_progressivo_fascicolo(numero)
+    if parsed is None: return
+    # Serializza inserimenti/modifiche numeriche nell'anno anche quando il numero
+    # esiste nel formato equivalente storico (il vincolo UNIQUE è sul testo).
+    _aggiorna_progressivo(session,numero)
+    for pk,old in session.execute(select(AttivitaEconomica.id,AttivitaEconomica.numero_fascicolo)):
+        if pk!=item_id and _progressivo_fascicolo(old)==parsed:
+            raise ValueError(f'Numero fascicolo già utilizzato nel formato {old}.')
 
 
 def _display_date(value):
@@ -145,7 +192,16 @@ def _record(item, sospese=None, oggi=None):
                 stato=stato(item, oggi, sospese))
 
 
-def elenco(user_id, ricerca='', filtro='Tutte'):
+def normalizza_anno_fascicolo(anno=None):
+    valore = str(anno if anno is not None else '').strip()
+    if not valore or valore.casefold() == 'tutti':
+        return None
+    if not re.fullmatch(r'[0-9]{4}', valore):
+        raise ValueError('Anno fascicolo non valido.')
+    return int(valore)
+
+
+def elenco(user_id, ricerca='', filtro='Tutte', anno=None):
     if not has_permission(user_id, 'attivita.read'):
         raise PermissionError('Non autorizzato alla consultazione delle attività.')
     ricerca = (ricerca or '').strip()
@@ -153,11 +209,14 @@ def elenco(user_id, ricerca='', filtro='Tutte'):
         return []
     if filtro not in STATI:
         raise ValueError('Filtro non valido.')
+    anno=normalizza_anno_fascicolo(anno)
     with Session(engine) as session:
         query = select(AttivitaEconomica)
         # Unicode casefold: comportamento identico anche su SQLite, il cui LOWER
         # integrato è limitato ai caratteri ASCII. Mantiene OR e ricerca letterale.
         items = session.scalars(query.order_by(AttivitaEconomica.nome, AttivitaEconomica.id)).all()
+        if anno is not None:
+            items=[item for item in items if anno_fascicolo(item.numero_fascicolo)==anno]
         if ricerca:
             def fold(value):
                 return normalize('NFC', value or '').casefold()
@@ -268,10 +327,9 @@ def salva(user_id, username, values, item_id=None):
         numero = fields['numero_fascicolo']
         if not numero:
             raise ValueError('Numero fascicolo obbligatorio.')
-        if item is None or numero != item.numero_fascicolo:
-            if not re.fullmatch(r'[0-9]{4}\.[0-9]{3}', numero) or numero.endswith('.000'):
-                raise ValueError('Numero fascicolo non valido: usare AAAA.NNN (001–999).')
         try:
+            if item is None or numero != item.numero_fascicolo:
+                _verifica_numero_equivalente(session, numero, item_id)
             if item is None:
                 item = AttivitaEconomica(**fields)
                 session.add(item)
@@ -281,7 +339,6 @@ def salva(user_id, username, values, item_id=None):
                     setattr(item, key, value)
                 action = 'attivita.update'
             session.flush()
-            _aggiorna_progressivo(session, numero)
             log(session, username, action, str(item.id), f'Attività: {nome}'[:300])
             pk = item.id
             session.commit()

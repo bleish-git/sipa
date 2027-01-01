@@ -10,9 +10,9 @@ from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, KeepTogether
 
 
-def stampa_pdf(records, ricerca='', filtro='Tutte', destinazione=None):
+def stampa_pdf(records, ricerca='', filtro='Tutte', destinazione=None, anno=None):
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
-    target = Path(destinazione).expanduser() if destinazione else __import__('output_settings').export_path('attivita_economiche','pdf')
+    target = Path(destinazione).expanduser() if destinazione else __import__('output_settings').export_path('attivita_commerciali','pdf')
     target.parent.mkdir(parents=True, exist_ok=True)
     styles = getSampleStyleSheet()
     small = ParagraphStyle('cellula', parent=styles['BodyText'], fontName='Helvetica', fontSize=7.5, leading=10)
@@ -25,7 +25,7 @@ def stampa_pdf(records, ricerca='', filtro='Tutte', destinazione=None):
     }
     heading = ParagraphStyle('testata', parent=styles['Title'], fontSize=16, leading=20, alignment=TA_CENTER)
     doc = SimpleDocTemplate(str(target), pagesize=landscape(A4), rightMargin=14*mm, leftMargin=14*mm,
-                            topMargin=16*mm, bottomMargin=14*mm,title='Elenco attività economiche')
+                            topMargin=16*mm, bottomMargin=14*mm,title='Elenco attività commerciali')
     def cell(value):
         return Paragraph(escape(str(value or '')), small)
     rows = [[cell(v) for v in ('Fascicolo', 'Denominazione / P. IVA - C.F.', 'Indirizzo', 'Stato', 'Descrizione')]]
@@ -46,13 +46,17 @@ def stampa_pdf(records, ricerca='', filtro='Tutte', destinazione=None):
                                ('LEFTPADDING',(0,0),(-1,-1),5),('RIGHTPADDING',(0,0),(-1,-1),5),
                                ('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
     data_stampa = datetime.now().strftime('%d/%m/%Y %H:%M')
-    detail = f'Filtro stato: {filtro} | Ricerca (OR): {ricerca or "nessuna"} | Risultati: {len(records)}'
+    # L'anno è opzionale: la selezione delle righe è già applicata dall'elenco.
+    anno_testata = str(anno if anno is not None else '').strip()
+    if not anno_testata or anno_testata.casefold() == 'tutti':
+        anno_testata = 'Tutti'
+    detail = f'Filtro stato: {filtro} | Anno fascicolo: {anno_testata} | Ricerca (OR): {ricerca or "nessuna"} | Risultati: {len(records)}'
     def footer(canvas, document):
         canvas.saveState()
         canvas.setFont('Helvetica', 8)
         canvas.drawRightString(landscape(A4)[0]-14*mm, 8*mm, f'Pagina {document.page}')
         canvas.restoreState()
-    doc.build([Paragraph('Elenco attività economiche', heading), Spacer(1, 4*mm),
+    doc.build([Paragraph('Elenco attività commerciali', heading), Spacer(1, 4*mm),
                Paragraph('Data di stampa: ' + escape(data_stampa), styles['Normal']), Spacer(1, 2*mm),
                Paragraph(escape(detail), styles['Normal']), Spacer(1, 5*mm), table],
               onFirstPage=footer, onLaterPages=footer)
@@ -79,7 +83,7 @@ def stampa_scheda(user_id, item_id, destinazione=None):
         return bool(str(v or '').strip())
     def pair(label,value):
         return Paragraph('<b>'+safe(label)+':</b> '+safe(value),body)
-    story=[Paragraph('Scheda attività economica',title_style),
+    story=[Paragraph('Scheda attività commerciale',title_style),
            Paragraph(safe(record['nome']),heading)]
     # Colonne compatte, senza comprimere i campi testuali estesi.
     width=A4[0]-34*mm-12
@@ -140,7 +144,7 @@ def stampa_scheda(user_id, item_id, destinazione=None):
     with TemporaryDirectory(prefix='.sipa_scheda_',dir=target.parent) as tmp:
         base=Path(tmp)/'scheda.pdf'
         document=SimpleDocTemplate(str(base),pagesize=A4,leftMargin=17*mm,rightMargin=17*mm,
-            topMargin=15*mm,bottomMargin=15*mm,title='Scheda attività economica')
+            topMargin=15*mm,bottomMargin=15*mm,title='Scheda attività commerciale')
         document.build(story,onFirstPage=footer,onLaterPages=footer)
         unisci_scheda(base,target,leggi_file())
     return target

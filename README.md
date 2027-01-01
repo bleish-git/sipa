@@ -1,6 +1,6 @@
 ## SIPA — Sistema Informativo Polizia Amministrativa 
 
-**Versione 0.75** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
+**Versione 0.76.2** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
 
 [Repository GitHub — bleish-git/sipa](https://github.com/bleish-git/sipa) · **Licenza MIT**
 
@@ -55,7 +55,7 @@ Con `python main.py`, se `sipa_database.json` è già presente SIPA si avvia nor
 
 La procedura chiede prima username e password amministrativi, poi consente di scegliere:
 
-- **Crea nuovo database:** crea lo schema in un file SQLite nuovo, oppure su un database PostgreSQL predisposto e vuoto; crea il primo amministratore (password di almeno 12 caratteri).
+- **Crea nuovo database:** crea lo schema in un file SQLite nuovo, oppure su un database PostgreSQL predisposto e vuoto; crea il primo amministratore (password di almeno 8 caratteri con almeno una lettera e un numero).
 - **Collega database esistente:** controlla connessione, tabelle e colonne richieste, revisione Alembic, presenza degli utenti e credenziali di un account amministratore già presente. Il controllo è in sola lettura: nessuna migrazione, scrittura o creazione di utenti. Uno schema incompatibile viene rifiutato.
 
 È possibile configurare **SQLite** oppure **PostgreSQL**. Per SQLite viene mostrato l'avviso che **non è consigliato l'uso del file su condivisioni di rete o con client concorrenti**. Per PostgreSQL occorre rendere disponibile sul PC la variabile d'ambiente contenente la password del server (predefinita `SIPA_PG_PASSWORD`).
@@ -336,3 +336,34 @@ Gli allegati originali restano immutati nel DB; il fascicolo risultante
 non conserva il valore di eventuali firme digitali dei singoli file.
 
 Test: `python -m unittest discover -s tests -p 'test_attivita_*.py' -v`.
+
+## Aggiornamento 0.76 — attività commerciali e filtro anno
+
+Nessuna nuova migrazione: revisione `0011_tipo_provvedimento`; SIPAdroid
+rimane 0.3.2. L'aggiornamento incrementale è destinato alla 0.75.
+
+- Etichette dell'interfaccia e dei report: attività commerciali. Tabelle,
+  permessi e dati mantengono i nomi tecnici esistenti.
+- Il filtro Anno fascicolo (Tutti per impostazione iniziale) opera in AND
+  con stato e ricerca testuale; il PDF riproduce le righe realmente
+  visualizzate e indica l'anno. Riconosce i numeri AAAA.NNN e N/AAAA,
+  oltre ai riferimenti manuali con un anno esplicito in tali posizioni.
+  I riferimenti senza anno identificabile compaiono solo con Tutti.
+- Numerazione proposta: N/AAAA senza zeri iniziali, progressiva nell'anno
+  corrente, considerando i numeri esistenti di entrambi i formati e il
+  contatore. Il numero rimane obbligatorio e univoco ma il formato è libero.
+  Non vengono rinumerati i fascicoli preesistenti; i due formati numerici
+  equivalenti non possono essere attribuiti a due attività differenti.
+- Stato Cessata se la data di cessazione è raggiunta o se è presente un
+  protocollo di cessazione non vuoto in assenza della data di cessazione;
+  se la data è futura, resta lo stato ordinario anche con protocollo valorizzato (0.76.1);
+  rimuovendo entrambi i presupposti lo stato viene ricalcolato.
+- Password nuove o modificate: almeno 8 caratteri, almeno una lettera e un
+  numero, lunghezza maggiore consentita; password esistenti, hash e
+  autenticazione invariati. Per le postazioni di ufficio è preferibile
+  usare password più lunghe. La stessa regola vale per primo amministratore,
+  creazione utenti, reset e modifica.
+
+### Correzione 0.76.2
+
+La stampa elenco non richiede un anno: il filtro vuoto o Tutti include qualsiasi anno, mantenendo ricerca e stato.
