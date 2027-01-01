@@ -114,6 +114,8 @@ def pannello(page, carica, salva, contesto=None, luoghi=None, scrivibile=True, g
         try:
             path=report(filtra(carica(),query.value or '',anno.value or ''),query.value or '',anno.value or '')
             errore.color=ft.Colors.GREEN_800;errore.value='PDF creato: '+str(path)
+            from file_notifications import notify_document
+            notify_document(page, path)
         except Exception as exc: errore.color=ft.Colors.RED_700;errore.value=str(exc)
         page.update()
     def refresh(e=None,update=True):

@@ -1,4 +1,4 @@
-"""First-run graphical and CLI setup for SIPA 0.76.3.
+"""First-run graphical and CLI setup for SIPA 0.76.4.
 
 An existing database is only inspected, never migrated, stamped or seeded.
 """
@@ -17,6 +17,7 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 from db_settings import CONFIG, DEFAULT, database_url, save_settings, test_connection
+from password_policy import valid_password, PASSWORD_RULE
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -133,8 +134,8 @@ def create_new(values, username, password, *, allow_create_postgres=False):
     """Initialize empty database only; provision the first administrator."""
     if not username.strip() or len(username.strip()) > 80:
         raise ValueError('Nome amministratore non valido.')
-    if len(password) < 12:
-        raise ValueError('La password amministrativa deve contenere almeno 12 caratteri.')
+    if not valid_password(password):
+        raise ValueError(PASSWORD_RULE)
     values = dict(values)
     if values['driver'] == 'sqlite':
         p = Path(values['sqlite_path']).expanduser().resolve()
@@ -210,7 +211,7 @@ def setup(values, mode, username, password, audit_key_path=None, *, allow_create
 def cli_setup():
     if CONFIG.exists():
         raise SystemExit('Configurazione già presente: --init-admin è riservato alla prima installazione.')
-    print('SIPA 0.76.3 — configurazione iniziale senza interfaccia grafica')
+    print('SIPA 0.76.4 — configurazione iniziale senza interfaccia grafica')
     mode = input('Operazione: [1] Crea nuovo / [2] Collega esistente: ').strip()
     if mode not in ('1', '2'):
         raise SystemExit('Operazione non valida')
@@ -253,13 +254,13 @@ def launch_gui():
     import flet as ft
 
     def wizard(page: ft.Page):
-        page.title = 'SIPA 0.76.3 — prima configurazione'
+        page.title = 'SIPA 0.76.4 — prima configurazione'
         page.window.width = 850
         page.window.height = 760
         page.scroll = ft.ScrollMode.AUTO
         username = ft.TextField(label='Amministratore SIPA', width=420)
         password = ft.TextField(label='Password amministratore', password=True, can_reveal_password=True, width=420)
-        confirm = ft.TextField(label='Conferma password (solo nuovo database)', password=True, can_reveal_password=True, width=420)
+        confirm = ft.TextField(label='Conferma password (solo nuovo database)', helper_text='Minimo 8 caratteri, una lettera e un numero', password=True, can_reveal_password=True, width=420)
         mode = ft.RadioGroup(value='new', content=ft.Column([
             ft.Radio(value='new', label='Crea nuovo database'),
             ft.Radio(value='existing', label='Collega database esistente (sola lettura)'),
@@ -334,7 +335,7 @@ def launch_gui():
         driver.on_change = change
         submit = ft.Button('Verifica e completa configurazione', on_click=proceed)
         page.add(ft.Container(padding=25, content=ft.Column([
-            ft.Text('SIPA 0.76.3 · Prima configurazione', size=25, weight=ft.FontWeight.BOLD),
+            ft.Text('SIPA 0.76.4 · Prima configurazione', size=25, weight=ft.FontWeight.BOLD),
             ft.Text('Credenziali amministrative: per un nuovo archivio verrà creato questo utente; '
                     'per un archivio esistente ne verrà verificata la password senza modificarlo.'),
             username, password, confirm, ft.Divider(), ft.Text('Operazione', weight=ft.FontWeight.BOLD), mode,

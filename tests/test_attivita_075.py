@@ -77,11 +77,11 @@ stampa_scheda(uid,aid,out)
 f=PdfReader(out)
 assert len(f.pages)==5,len(f.pages)
 txt=' '.join(page.extract_text() for page in f.pages)
-for expected in ['Scheda attività economica','1234/2026','PAGINA ALLEGATA UNO','PAGINA ALLEGATA DUE','TESTO DOCUMENTO ALLEGATO','immagine.png']:
+for expected in ['Scheda attività commerciale','1234/2026','PAGINA ALLEGATA UNO','PAGINA ALLEGATA DUE','TESTO DOCUMENTO ALLEGATO','immagine.png']:
     assert expected in txt,expected
 for unexpected in ['SIPA —','Inizio attività','Cessazione','Altri dati']:
     assert unexpected not in txt,unexpected
-assert f.metadata.title=='Scheda attività economica'
+assert f.metadata.title=='Scheda attività commerciale'
 original=out.read_bytes()
 p.carica(uid,'test',aid,p1,'file.bin',b'xyz')
 try: stampa_scheda(uid,aid,out)

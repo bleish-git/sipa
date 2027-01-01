@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from database import User, AuditEvent, LoginThrottle, RolePermission, PERMISSIONS, engine, init_database, log
+from password_policy import valid_password, PASSWORD_RULE
 
 ROLES = ('admin', 'responsabile', 'operatore', 'consultazione')
 ITERATIONS = 600_000
@@ -14,12 +15,9 @@ ITERATIONS = 600_000
 def digest(password, salt):
     return hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, ITERATIONS)
 
-def valid_password(password):
-    return isinstance(password, str) and len(password) >= 12
-
 def set_password(user, password):
     if not valid_password(password):
-        raise ValueError('La password deve contenere almeno 12 caratteri.')
+        raise ValueError(PASSWORD_RULE)
     user.salt = secrets.token_bytes(16)
     user.password_hash = digest(password, user.salt)
 
@@ -30,7 +28,7 @@ def bootstrap():
             print('Database già inizializzato: nessun account creato.')
             return
         username = input('Nome amministratore: ').strip()
-        password = getpass.getpass('Password (almeno 12 caratteri): ')
+        password = getpass.getpass('Password (min. 8, lettere e numeri): ')
         confirm = getpass.getpass('Ripeti password: ')
         if not username or len(username) > 80 or password != confirm or not valid_password(password):
             print('Dati non validi; nessun account creato.')

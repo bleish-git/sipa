@@ -1,6 +1,6 @@
 ## SIPA — Sistema Informativo Polizia Amministrativa 
 
-**Versione 0.76.3** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
+**Versione 0.76.4** · Applicazione desktop in Python per la gestione delle attività di polizia amministrativa.
 
 [Repository GitHub — bleish-git/sipa](https://github.com/bleish-git/sipa) · **Licenza MIT**
 
@@ -374,3 +374,8 @@ La password tecnica PostgreSQL è custodita nel portafoglio del sistema operativ
 - Se è stato fatto uso di variabili d'ambiente o script con password in chiaro, rimuoverli manualmente dopo la migrazione riuscita. Non cambiare la password del server senza prima predisporre l'aggiornamento delle postazioni.
 
 Non sono previste migrazioni Alembic per questo aggiornamento.
+
+## Notifiche stampa (0.76.4)
+
+Negli avvisi di creazione dei report desktop PDF e Word, il percorso del documento è cliccabile per 15 secondi. Il comando Apri usa il visualizzatore predefinito del sistema; gli eventuali errori di apertura non annullano l'esportazione. Non richiede migrazioni né nuove dipendenze.
+Ripristinata anche la regola delle password SIPA richiesta nella 0.76 (minimo 8 caratteri, almeno una lettera e un numero), rimasta non allineata nella 0.76.3. La gestione delle credenziali PostgreSQL tramite Keyring è invariata.

@@ -34,6 +34,7 @@ from security import (authenticate, bootstrap, has_permission, role_permissions,
                       update_user, reset_password, change_password)
 
 from db_admin_guide import DB_ADMIN_GUIDE
+from file_notifications import notify_document
 ASSETS = Path(__file__).resolve().parent / 'assets'
 SECTIONS = [
     ('Dashboard', ft.Icons.DASHBOARD_OUTLINED),
@@ -124,7 +125,7 @@ def main(page: ft.Page):
                 ft.Text('Sistema Informativo Polizia Amministrativa', size=15, text_align=ft.TextAlign.CENTER),
                 ft.Divider(), username, password, error,
                 ft.Button('Accedi', icon=ft.Icons.LOGIN, width=350, on_click=submit),
-                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.76.3 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
+                ft.Row([ft.Text('© 2026', size=12, color=ft.Colors.GREY_600), ft.TextButton('bleish', url='https://github.com/bleish-git/sipa'), ft.Text('• SIPA v0.76.4 • Licenza MIT', size=12, color=ft.Colors.GREY_600)], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
             ], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=15))
         page.add(ft.Container(content=card, alignment=ft.Alignment.CENTER, expand=True, bgcolor=ft.Colors.BLUE_GREY_50))
         page.update()
@@ -237,8 +238,7 @@ def main(page: ft.Page):
                     feedback.value = f'PDF creato: {path}'
                     feedback.color = ft.Colors.GREEN_700
                     page.update()
-                else:
-                    notify(f'PDF creato: {path}')
+                notify_document(page, path)
             except Exception as exc:
                 messaggio = 'Errore stampa scheda: ' + str(exc)
                 if feedback is not None:
@@ -659,7 +659,7 @@ def main(page: ft.Page):
                     path = stampa_pdf(list(displayed_records), criteria[0], criteria[1])
                 else:
                     path = stampa_pdf(list(displayed_records), criteria[0], criteria[1], anno=criteria[2])
-                notify(f'PDF creato: {path}')
+                notify_document(page, path)
             except Exception as exc:
                 notify('Errore nella creazione del PDF: ' + str(exc), True)
 
@@ -1123,7 +1123,7 @@ def main(page: ft.Page):
         def print_list(e=None):
             try:
                 records=m_elenco(uid,search.value, selected_places or None,state.value)
-                notify('PDF creato: '+str(stampa_elenco(records,search.value,selected_places,state.value)))
+                notify_document(page, stampa_elenco(records,search.value,selected_places,state.value))
             except Exception as exc:fail(exc)
         def print_accertamento(e=None):
             day = date_field('Data accertamento')
@@ -1146,12 +1146,12 @@ def main(page: ft.Page):
                     if fmt == 'word':
                         from stampa_assenze_word import stampa_comunicazione_assenze
                         target = stampa_comunicazione_assenze(rows, giorno)
-                        label = 'Comunicazione Word: '
+                        label = 'Comunicazione Word creata'
                     else:
                         target = stampa_accertamento(rows, giorno)
-                        label = 'Accertamento PDF: '
+                        label = 'Accertamento PDF creato'
                     page.pop_dialog()
-                    notify(label + str(target))
+                    notify_document(page, target, label)
                 except Exception as exc:
                     error.value = str(exc)
                     page.update()
@@ -1181,7 +1181,7 @@ def main(page: ft.Page):
                     all_rows=assenze_anno(uid,value)
                     ids={d['id'] for d in records}
                     path=stampa_assenze_generale(records,value,[r for r in all_rows if r['ditta_id'] in ids])
-                notify('PDF creato: '+str(path))
+                notify_document(page, path)
             except Exception as exc:fail(exc)
         def open_spondisti(e=None):
             try:

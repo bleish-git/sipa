@@ -74,7 +74,7 @@ def unisci_scheda(scheda, target, documenti):
     with TemporaryDirectory(prefix='.sipa_pdf_',dir=target.parent) as tmp:
         tmp=Path(tmp)
         writer=PdfWriter()
-        writer.append(str(scheda),outline_item='Scheda attività economica',import_outline=False)
+        writer.append(str(scheda),outline_item='Scheda attività commerciale',import_outline=False)
         errori=[]
         for i,(titolo,nome,raw) in enumerate(documenti):
             try:
@@ -90,7 +90,7 @@ def unisci_scheda(scheda, target, documenti):
                 errori.append(f'{nome}: {exc}')
         if errori:
             raise ValueError('Esportazione completa non riuscita. Allegati da verificare: '+'; '.join(errori))
-        writer.add_metadata({'/Title':'Scheda attività economica'})
+        writer.add_metadata({'/Title':'Scheda attività commerciale'})
         result=tmp/'completo.pdf'
         with result.open('wb') as f: writer.write(f)
         os.replace(result,target)

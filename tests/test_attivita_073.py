@@ -47,17 +47,17 @@ old=a.elenco(uid, 'LEGACY')[0]
 assert old['stato']=='Sospesa'
 assert len(p.elenco(uid,old['id']))==1
 num=a.prossimo_fascicolo(uid)
-assert num==f'{today.year}.007',num
+assert num==f'7/{today.year}',num
 v={'nome':'Nuovo negozio','numero_fascicolo':num,'partita_iva_cf':'01234567897','indirizzo':'Via Roma','descrizione':'Vendita & servizi'}
 aid=a.salva(uid,'test',v)
 assert a.elenco(uid,'01234567897')[0]['id']==aid
 try: a.salva(uid,'test',v)
 except ValueError: pass
 else: raise AssertionError('duplicate accepted')
-assert a.prossimo_fascicolo(uid)==f'{today.year}.008'
+assert a.prossimo_fascicolo(uid)==f'8/{today.year}'
 v.update(numero_fascicolo=f'{today.year}.010')
 a.salva(uid,'test',v,aid)
-assert a.prossimo_fascicolo(uid)==f'{today.year}.011'
+assert a.prossimo_fascicolo(uid)==f'11/{today.year}'
 fmt=lambda d:d.strftime('%d/%m/%Y')
 params={'data':fmt(today),'tipologia':'Sospensione','stato':'Attivo','data_sospensione_inizio':fmt(today),'data_sospensione_fine':fmt(today)}
 pid=p.salva(uid,'test',aid,params)
